@@ -179,3 +179,88 @@ func TestNewKeyValueMapFromSlice(t *testing.T) {
 		})
 	}
 }
+
+func TestNewKeyValueMapFromMap(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    map[string]interface{}
+		want    KeyValueMap
+		wantErr bool
+	}{
+		{
+			name: "empty input",
+			args: map[string]interface{}{},
+			want: KeyValueMap{},
+		},
+		{
+			name: "string",
+			args: map[string]interface{}{"CONFIG_FOO": "initrd"},
+			want: KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: "initrd"},
+			},
+		},
+		{
+			name: "bool",
+			args: map[string]interface{}{"CONFIG_FOO": true, "CONFIG_BAR": false},
+			want: KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: "y"},
+				"CONFIG_BAR": {Key: "CONFIG_BAR", Value: "n"},
+			},
+		},
+		{
+			name: "int",
+			args: map[string]interface{}{"CONFIG_FOO": 42},
+			want: KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: "42"},
+			},
+		},
+		{
+			// JSON and sigs.k8s.io/yaml decode numbers as float64
+			name: "float64",
+			args: map[string]interface{}{"CONFIG_FOO": float64(128)},
+			want: KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: "128"},
+			},
+		},
+		{
+			name: "large float64 without exponent",
+			args: map[string]interface{}{"CONFIG_FOO": float64(1000000)},
+			want: KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: "1000000"},
+			},
+		},
+		{
+			name:    "nil value",
+			args:    map[string]interface{}{"CONFIG_FOO": nil},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewKeyValueMapFromMap(tt.args)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("NewKeyValueMapFromMap() error = %v, wantErr %v", err, tt.wantErr)
+				return
+			}
+			if tt.wantErr {
+				return
+			}
+			if len(got) != len(tt.want) {
+				t.Errorf("NewKeyValueMapFromMap() returned %d entries, want %d", len(got), len(tt.want))
+				return
+			}
+			for key, wantKV := range tt.want {
+				gotKV, ok := got[key]
+				if !ok {
+					t.Errorf("NewKeyValueMapFromMap() missing key %q", key)
+					continue
+				}
+				if gotKV.Key != wantKV.Key || gotKV.Value != wantKV.Value {
+					t.Errorf("NewKeyValueMapFromMap()[%q] = {Key:%q Value:%q}, want {Key:%q Value:%q}",
+						key, gotKV.Key, gotKV.Value, wantKV.Key, wantKV.Value)
+				}
+			}
+		})
+	}
+}
