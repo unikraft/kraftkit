@@ -85,6 +85,12 @@ func NewKeyValueMapFromMap(values map[string]interface{}) (KeyValueMap, error) {
 			mapping[key].Value = v
 		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 			mapping[key].Value = fmt.Sprintf("%d", casting)
+		case float32:
+			mapping[key].Value = strconv.FormatFloat(float64(casting), 'f', -1, 32)
+		case float64:
+			// Numbers decoded from JSON, e.g. from a v0.7 Kraftfile, are
+			// float64. Format them without an exponent so 128 stays "128".
+			mapping[key].Value = strconv.FormatFloat(casting, 'f', -1, 64)
 		default:
 			mapping[key].Value = fmt.Sprintf("%s", casting)
 		}
