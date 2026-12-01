@@ -117,10 +117,18 @@ func (runner *runnerKraftfileUnikraft) Prepare(ctx context.Context, opts *RunOpt
 	}
 
 	// Filter project targets by any provided CLI options
+	filterArch := opts.Architecture
+	if filterArch == "auto" {
+		filterArch = ""
+	}
+	filterPlat := opts.Platform
+	if filterPlat == "auto" {
+		filterPlat = ""
+	}
 	targets = target.Filter(
 		targets,
-		"",
-		"",
+		filterArch,
+		filterPlat,
 		opts.Target,
 	)
 
