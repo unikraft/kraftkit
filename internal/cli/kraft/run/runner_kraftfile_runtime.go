@@ -117,10 +117,18 @@ func (runner *runnerKraftfileRuntime) Prepare(ctx context.Context, opts *RunOpti
 		targ = targets[0]
 	} else if len(targets) > 1 {
 		// Filter project targets by any provided CLI options
+		filterArch := opts.Architecture
+		if filterArch == "auto" {
+			filterArch = ""
+		}
+		filterPlat := opts.Platform
+		if filterPlat == "auto" {
+			filterPlat = ""
+		}
 		targets = target.Filter(
 			targets,
-			"",
-			"",
+			filterArch,
+			filterPlat,
 			opts.Target,
 		)
 
