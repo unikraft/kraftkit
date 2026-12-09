@@ -17,6 +17,7 @@ import (
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	giturl "github.com/kubescape/go-git-url"
 
+	"kraftkit.sh/internal/ghrepo"
 	"kraftkit.sh/log"
 	"kraftkit.sh/pack"
 	"kraftkit.sh/unikraft"
@@ -33,6 +34,7 @@ type GitProvider struct {
 
 // NewGitProvider attempts to parse a provided path as a Git repository
 func NewGitProvider(ctx context.Context, path string, opts ...ManifestOption) (Provider, error) {
+	path, branch := ghrepo.SplitURLBranch(path)
 	isSSH := false
 	fullpath := path
 	if isSSHURL(path) {
@@ -53,6 +55,10 @@ func NewGitProvider(ctx context.Context, path string, opts ...ManifestOption) (P
 		return nil, err
 	}
 
+	if branch == "" {
+		branch = gitURL.GetBranchName()
+	}
+
 	// Check if the remote URL is a Git repository
 	remote := git.NewRemote(nil, &gitconfig.RemoteConfig{
 		Name: "origin",
@@ -64,7 +70,7 @@ func NewGitProvider(ctx context.Context, path string, opts ...ManifestOption) (P
 		repo:   path,
 		remote: remote,
 		mopts:  NewManifestOptions(opts...),
-		branch: gitURL.GetBranchName(),
+		branch: branch,
 		ctx:    ctx,
 	}
 

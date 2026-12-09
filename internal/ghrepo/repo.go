@@ -47,9 +47,20 @@ func New(owner, repo string) Interface {
 	return NewWithHost(owner, repo, "github.com")
 }
 
+// SplitURLBranch separates an optional "@branch" suffix from a repository URL.
+// Only an "@" appearing after the last "/" is treated as a branch separator so
+// userinfo segments (e.g. "ssh://git@github.com/...", "https://token@github.com/...")
+// and SCP-style paths ("git@github.com:owner/repo") are preserved intact.
+func SplitURLBranch(raw string) (string, string) {
+	if idx := strings.LastIndex(raw, "@"); idx > strings.LastIndex(raw, "/") {
+		return raw[:idx], raw[idx+1:]
+	}
+	return raw, ""
+}
+
 // NewFromURL parses a given GitHub url and returns the populated Interface
 func NewFromURL(path string) (Interface, error) {
-	parsedPath := path
+	parsedPath, _ := SplitURLBranch(path)
 	if strings.HasPrefix(parsedPath, "git@github.com:") {
 		parsedPath = "ssh://git@github.com/" + strings.TrimPrefix(parsedPath, "git@github.com:")
 	} else if !strings.Contains(parsedPath, "://") {

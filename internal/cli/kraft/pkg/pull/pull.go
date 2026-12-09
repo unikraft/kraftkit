@@ -16,6 +16,7 @@ import (
 	"kraftkit.sh/cmdfactory"
 	"kraftkit.sh/config"
 	"kraftkit.sh/internal/cli/kraft/cloud/utils"
+	"kraftkit.sh/internal/ghrepo"
 	"kraftkit.sh/iostreams"
 	"kraftkit.sh/log"
 	"kraftkit.sh/machine/platform"
@@ -377,12 +378,15 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 				packmanager.WithPlatform(opts.Platform),
 				packmanager.WithKConfig(opts.KConfig),
 			}
-			if strings.HasPrefix(arg, "git://") ||
-				strings.HasPrefix(arg, "http://") ||
-				strings.HasPrefix(arg, "https://") ||
-				strings.HasPrefix(arg, "github.com/") ||
-				strings.HasPrefix(arg, "gitlab.com/") ||
-				strings.HasSuffix(arg, ".git") {
+			baseArg, _ := ghrepo.SplitURLBranch(arg)
+			if strings.HasPrefix(baseArg, "git://") ||
+				strings.HasPrefix(baseArg, "ssh://") ||
+				strings.HasPrefix(baseArg, "git@") ||
+				strings.HasPrefix(baseArg, "http://") ||
+				strings.HasPrefix(baseArg, "https://") ||
+				strings.HasPrefix(baseArg, "github.com/") ||
+				strings.HasPrefix(baseArg, "gitlab.com/") ||
+				strings.HasSuffix(baseArg, ".git") {
 				qopts = append(qopts, packmanager.WithSource(arg))
 			}
 			queries = append(queries, qopts)

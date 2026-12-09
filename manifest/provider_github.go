@@ -41,18 +41,7 @@ type GitHubProvider struct {
 // repository to retrieve information and deliver information as a Manifest
 // format.
 func NewGitHubProvider(ctx context.Context, path string, opts ...ManifestOption) (Provider, error) {
-	var branch string
-	if strings.HasPrefix(path, "git@") {
-		if idx := strings.Index(path, ":"); idx != -1 {
-			if bIdx := strings.LastIndex(path[idx:], "@"); bIdx != -1 {
-				branch = path[idx+bIdx+1:]
-				path = path[:idx+bIdx]
-			}
-		}
-	} else if idx := strings.LastIndex(path, "@"); idx != -1 {
-		branch = path[idx+1:]
-		path = path[:idx]
-	}
+	path, branch := ghrepo.SplitURLBranch(path)
 
 	repo, err := ghrepo.NewFromURL(path)
 	if err != nil {

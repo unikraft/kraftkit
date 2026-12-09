@@ -425,6 +425,10 @@ func (manager *OCIManager) Catalog(ctx context.Context, qopts ...packmanager.Que
 		return nil, nil
 	}
 
+	if len(query.Source()) > 0 {
+		return nil, nil
+	}
+
 	var qglob glob.Glob
 	var err error
 	packs := make(map[string]pack.Package)
@@ -509,10 +513,7 @@ func (manager *OCIManager) Catalog(ctx context.Context, qopts ...packmanager.Que
 	}
 
 	// If a direct reference can be made, attempt to generate a package from it.
-	// GitHub source repositories and .git endpoints do not implement the OCI
-	// Distribution Specification v2 API; skip remote registry lookups for them.
-	isNonOCISource := refErr == nil && (ref.Context().RegistryStr() == "github.com" || strings.HasSuffix(qname, ".git"))
-	if queryRemote && refErr == nil && !unsetRegistry && !isNonOCISource {
+	if queryRemote && refErr == nil && !unsetRegistry {
 		authConfig := &authn.AuthConfig{}
 
 		ropts := []remote.Option{

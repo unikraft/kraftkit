@@ -8,6 +8,8 @@ package manifest
 import (
 	"context"
 	"testing"
+
+	gitplumbing "github.com/go-git/go-git/v5/plumbing"
 )
 
 func TestNewGitHubProviderURLParsing(t *testing.T) {
@@ -54,6 +56,38 @@ func TestNewGitHubProviderURLParsing(t *testing.T) {
 			expectErr:    false,
 		},
 		{
+			name:         "git ssh scp format with branch",
+			path:         "git@github.com:unikraft/kraftkit.git@staging",
+			expectOwner:  "unikraft",
+			expectRepo:   "kraftkit",
+			expectBranch: "staging",
+			expectErr:    false,
+		},
+		{
+			name:         "ssh url with userinfo",
+			path:         "ssh://git@github.com/unikraft/lib-nginx.git",
+			expectOwner:  "unikraft",
+			expectRepo:   "lib-nginx",
+			expectBranch: "",
+			expectErr:    false,
+		},
+		{
+			name:         "ssh url with userinfo and branch",
+			path:         "ssh://git@github.com/unikraft/lib-nginx.git@staging",
+			expectOwner:  "unikraft",
+			expectRepo:   "lib-nginx",
+			expectBranch: "staging",
+			expectErr:    false,
+		},
+		{
+			name:         "https url with token userinfo",
+			path:         "https://tok@github.com/unikraft/lib-nginx.git",
+			expectOwner:  "unikraft",
+			expectRepo:   "lib-nginx",
+			expectBranch: "",
+			expectErr:    false,
+		},
+		{
 			name:      "non-github host",
 			path:      "https://gitlab.com/unikraft/lib-nginx.git",
 			expectErr: true,
@@ -89,5 +123,28 @@ func TestNewGitHubProviderURLParsing(t *testing.T) {
 				t.Errorf("expected branch %q, got %q", tc.expectBranch, ghp.branch)
 			}
 		})
+	}
+}
+
+func TestGitProviderBranchChannelFiltering(t *testing.T) {
+	gp := &GitProvider{
+		repo:   "https://github.com/unikraft/lib-nginx.git",
+		branch: "staging",
+		mopts:  NewManifestOptions(),
+		refs: []*gitplumbing.Reference{
+			gitplumbing.NewHashReference(gitplumbing.NewBranchReferenceName("staging"), gitplumbing.ZeroHash),
+			gitplumbing.NewHashReference(gitplumbing.NewBranchReferenceName("stable"), gitplumbing.ZeroHash),
+		},
+	}
+
+	channels := gp.probeChannels()
+	if len(channels) != 1 {
+		t.Fatalf("expected 1 channel for branch filter %q, got %d (%+v)", gp.branch, len(channels), channels)
+	}
+	if channels[0].Name != "staging" {
+		t.Errorf("expected channel name %q, got %q", "staging", channels[0].Name)
+	}
+	if channels[0].Resource != "https://github.com/unikraft/lib-nginx.git" {
+		t.Errorf("expected clean resource URL without @branch, got %q", channels[0].Resource)
 	}
 }
