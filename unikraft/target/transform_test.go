@@ -7,19 +7,29 @@ package target
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"kraftkit.sh/unikraft"
 )
 
 func TestTransformFromSchema(t *testing.T) {
+	buildCtx := unikraft.WithContext(context.Background(), &unikraft.Context{
+		UK_NAME:   "app",
+		BUILD_DIR: "/build",
+	})
+
 	tests := []struct {
-		name        string
-		input       interface{}
-		wantName    string
-		wantPlat    string
-		wantArch    string
-		wantKernel  string
-		wantErrPart string
+		name          string
+		ctx           context.Context
+		input         interface{}
+		wantName      string
+		wantPlat      string
+		wantArch      string
+		wantKernel    string
+		wantKernelDbg string
+		wantErrPart   string
 	}{
 		{
 			name:     "string shorthand plat/arch",
@@ -69,6 +79,32 @@ func TestTransformFromSchema(t *testing.T) {
 			wantErrPart: "platform must be specified",
 		},
 		{
+			name: "BUILD_DIR with missing architecture returns error without panic",
+			ctx:  buildCtx,
+			input: map[string]interface{}{
+				"platform": "qemu",
+			},
+			wantErrPart: "architecture must be specified",
+		},
+		{
+			name: "BUILD_DIR with missing platform returns error without panic",
+			ctx:  buildCtx,
+			input: map[string]interface{}{
+				"architecture": "x86_64",
+			},
+			wantErrPart: "platform must be specified",
+		},
+		{
+			name:          "BUILD_DIR sets Kernel and KernelDbg for qemu/x86_64",
+			ctx:           buildCtx,
+			input:         "qemu/x86_64",
+			wantName:      "app",
+			wantPlat:      "qemu",
+			wantArch:      "x86_64",
+			wantKernel:    filepath.Join("/build", "app_qemu-x86_64"),
+			wantKernelDbg: filepath.Join("/build", "app_qemu-x86_64.dbg"),
+		},
+		{
 			name: "map with non-string name returns error",
 			input: map[string]interface{}{
 				"name": 123,
@@ -84,7 +120,12 @@ func TestTransformFromSchema(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := TransformFromSchema(context.Background(), tc.input)
+			ctx := tc.ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+
+			got, err := TransformFromSchema(ctx, tc.input)
 			if tc.wantErrPart != "" {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil (val=%+v)", tc.wantErrPart, got)
@@ -113,6 +154,9 @@ func TestTransformFromSchema(t *testing.T) {
 			}
 			if cfg.Kernel() != tc.wantKernel {
 				t.Errorf("Kernel() = %q, want %q", cfg.Kernel(), tc.wantKernel)
+			}
+			if cfg.KernelDbg() != tc.wantKernelDbg {
+				t.Errorf("KernelDbg() = %q, want %q", cfg.KernelDbg(), tc.wantKernelDbg)
 			}
 		})
 	}
