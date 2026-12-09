@@ -118,6 +118,14 @@ func TransformFromSchema(ctx context.Context, data interface{}) (interface{}, er
 		return data, fmt.Errorf("invalid type %T for target", data)
 	}
 
+	if t.Architecture() == nil || t.Architecture().Name() == "" {
+		return nil, fmt.Errorf("architecture must be specified for all targets")
+	}
+
+	if t.Platform() == nil || t.Platform().Name() == "" {
+		return nil, fmt.Errorf("platform must be specified for all targets")
+	}
+
 	if uk != nil && uk.BUILD_DIR != "" {
 		if t.kernel == "" {
 			kernel, err := KernelName(t)
@@ -136,14 +144,6 @@ func TransformFromSchema(ctx context.Context, data interface{}) (interface{}, er
 
 			t.kernelDbg = filepath.Join(uk.BUILD_DIR, kernelDbg)
 		}
-	}
-
-	if t.Architecture().Name() == "" {
-		return nil, fmt.Errorf("architecture must be specified for all targets")
-	}
-
-	if t.Platform().Name() == "" {
-		return nil, fmt.Errorf("platform must be specified for all targets")
 	}
 
 	return t, nil

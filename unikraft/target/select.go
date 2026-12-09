@@ -99,7 +99,7 @@ func Filter(targets []Target, arch, plat, targ string) []Target {
 
 		// If both `arch` and `targ` are supplied and match the target
 		func(t Target, arch, plat, targ string) bool {
-			return len(targ) == 0 && len(targ) > 0 && len(arch) > 0 && t.Name() == targ && t.Architecture().Name() == arch
+			return len(plat) == 0 && len(targ) > 0 && len(arch) > 0 && t.Name() == targ && t.Architecture().Name() == arch
 		},
 
 		// If both `plat` and `targ` are supplied and match the target
