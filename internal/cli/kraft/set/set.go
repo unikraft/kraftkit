@@ -203,14 +203,12 @@ func (opts *SetOptions) Run(ctx context.Context, args []string) error {
 		if err := project.Set(ctx, tc, extraConfig); err != nil {
 			return fmt.Errorf("setting config for target %s: %w", tc.Name(), err)
 		}
-		tc.KConfig().OverrideBy(extraConfig)
-		log.G(ctx).Infof("Config applied to target: %s", tc.Name())
-	}
-
-	if opts.Save {
-		if err := project.Save(ctx); err != nil {
-			return fmt.Errorf("saving Kraftfile: %w", err)
+		if opts.Save {
+			if err := app.SaveTargetKConfig(project, tc, extraConfig); err != nil {
+				return fmt.Errorf("saving Kraftfile for target %s: %w", tc.Name(), err)
+			}
 		}
+		log.G(ctx).Infof("Config applied to target: %s", tc.Name())
 	}
 
 	return nil
