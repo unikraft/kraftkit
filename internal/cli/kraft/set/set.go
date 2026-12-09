@@ -38,6 +38,7 @@ type SetOptions struct {
 	Force        bool   `long:"force" short:"F" usage:"Skip KConfig validation"`
 	Kraftfile    string `long:"kraftfile" short:"K" usage:"Set an alternative path of the Kraftfile"`
 	Platform     string `long:"plat" short:"p" usage:"Filter targets by platform"`
+	Save         bool   `long:"save" short:"s" usage:"Save the updated configuration to the Kraftfile"`
 	Target       string `long:"target" short:"t" usage:"Set config for a specific target"`
 	Workdir      string `long:"workdir" short:"w" usage:"Work on a unikernel at a path"`
 }
@@ -68,6 +69,9 @@ func NewCmd() *cobra.Command {
 
 			# Set variables for a specific target
 			$ kraft set --plat=qemu --arch=x86_64 CONFIG_LIBUKDEBUG=y
+
+			# Set variables and save to Kraftfile
+			$ kraft set --save CONFIG_LIBUKDEBUG=y
 		`),
 		Annotations: map[string]string{
 			cmdfactory.AnnotationHelpGroup: "build",
@@ -198,6 +202,11 @@ func (opts *SetOptions) Run(ctx context.Context, args []string) error {
 		// Apply the user's config values (this also generates config if needed)
 		if err := project.Set(ctx, tc, extraConfig); err != nil {
 			return fmt.Errorf("setting config for target %s: %w", tc.Name(), err)
+		}
+		if opts.Save {
+			if err := app.SaveTargetKConfig(project, tc, extraConfig); err != nil {
+				return fmt.Errorf("saving Kraftfile for target %s: %w", tc.Name(), err)
+			}
 		}
 		log.G(ctx).Infof("Config applied to target: %s", tc.Name())
 	}
