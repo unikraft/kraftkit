@@ -7,6 +7,7 @@ package build
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,10 +94,18 @@ func TestBuildNewCmdRegistration(t *testing.T) {
 }
 
 func TestBuildArgs(t *testing.T) {
+	tmpDir := t.TempDir()
+	regularFile := filepath.Join(tmpDir, "file.txt")
+	if err := os.WriteFile(regularFile, []byte("hello"), 0o600); err != nil {
+		t.Fatalf("failed to create test file: %v", err)
+	}
+	missingPath := filepath.Join(tmpDir, "does-not-exist")
+
 	for _, tc := range []struct {
-		name      string
-		args      []string
-		expectErr bool
+		name           string
+		args           []string
+		expectErr      bool
+		expectErrMatch string
 	}{
 		{
 			name:      "no args accepted",
@@ -105,7 +114,7 @@ func TestBuildArgs(t *testing.T) {
 		},
 		{
 			name:      "single dir arg accepted",
-			args:      []string{t.TempDir()},
+			args:      []string{tmpDir},
 			expectErr: false,
 		},
 		{
@@ -113,15 +122,29 @@ func TestBuildArgs(t *testing.T) {
 			args:      []string{"dir1", "dir2"},
 			expectErr: true,
 		},
+		{
+			name:           "regular file rejected",
+			args:           []string{regularFile},
+			expectErr:      true,
+			expectErrMatch: "path is not a valid directory",
+		},
+		{
+			name:           "missing path rejected",
+			args:           []string{missingPath},
+			expectErr:      true,
+			expectErrMatch: "path is not a valid directory",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := NewCmd()
-			cmd.SetArgs(tc.args)
 			err := cmd.Args(cmd, tc.args)
 			if tc.expectErr && err == nil {
 				t.Fatalf("expected error for args %v, got nil", tc.args)
 			} else if !tc.expectErr && err != nil {
 				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.expectErrMatch != "" && !strings.Contains(err.Error(), tc.expectErrMatch) {
+				t.Errorf("expected error containing %q, got: %v", tc.expectErrMatch, err)
 			}
 		})
 	}
@@ -130,30 +153,54 @@ func TestBuildArgs(t *testing.T) {
 func TestBuildPre(t *testing.T) {
 	initTestUmbrella(t)
 
-	cmd := NewCmd()
-	opts := &BuildOptions{
-		Rootfs: "relative/path/to/rootfs",
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("failed to get working directory: %v", err)
 	}
 
-	ctx := config.WithConfigManager(context.Background(), &config.ConfigManager[config.KraftKit]{
-		Config: &config.KraftKit{},
-	})
-	cmd.SetContext(ctx)
+	for _, tc := range []struct {
+		name       string
+		rootfs     string
+		wantRootfs string
+	}{
+		{
+			name:       "relative local path resolved against cwd",
+			rootfs:     "relative/path/to/rootfs",
+			wantRootfs: filepath.Join(cwd, "relative/path/to/rootfs"),
+		},
+		{
+			name:       "remote URI rootfs kept unchanged",
+			rootfs:     "oci://example.com/my-rootfs:latest",
+			wantRootfs: "oci://example.com/my-rootfs:latest",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := NewCmd()
+			opts := &BuildOptions{
+				Rootfs: tc.rootfs,
+			}
 
-	if err := cmd.Flags().Set("rootfs-type", "erofs"); err != nil {
-		t.Fatalf("failed to set rootfs-type flag: %v", err)
-	}
+			ctx := config.WithConfigManager(context.Background(), &config.ConfigManager[config.KraftKit]{
+				Config: &config.KraftKit{},
+			})
+			cmd.SetContext(ctx)
 
-	if err := opts.Pre(cmd, nil); err != nil {
-		t.Fatalf("opts.Pre returned unexpected error: %v", err)
-	}
+			if err := cmd.Flags().Set("rootfs-type", "erofs"); err != nil {
+				t.Fatalf("failed to set rootfs-type flag: %v", err)
+			}
 
-	if opts.RootfsType != kraftfilev07.FsTypeErofs {
-		t.Errorf("expected RootfsType to be %q, got %q", kraftfilev07.FsTypeErofs, opts.RootfsType)
-	}
+			if err := opts.Pre(cmd, nil); err != nil {
+				t.Fatalf("opts.Pre returned unexpected error: %v", err)
+			}
 
-	if !filepath.IsAbs(opts.Rootfs) {
-		t.Errorf("expected opts.Rootfs to be resolved to absolute path, got: %q", opts.Rootfs)
+			if opts.RootfsType != kraftfilev07.FsTypeErofs {
+				t.Errorf("expected RootfsType to be %q, got %q", kraftfilev07.FsTypeErofs, opts.RootfsType)
+			}
+
+			if opts.Rootfs != tc.wantRootfs {
+				t.Errorf("expected opts.Rootfs to be %q, got %q", tc.wantRootfs, opts.Rootfs)
+			}
+		})
 	}
 }
 
@@ -181,38 +228,37 @@ func TestBuildPreInvalidToolchainProfile(t *testing.T) {
 	}
 }
 
-func TestBuildDefensiveNilOptions(t *testing.T) {
+func TestBuildContextNotBuildable(t *testing.T) {
 	ctx := config.WithConfigManager(context.Background(), &config.ConfigManager[config.KraftKit]{
 		Config: &config.KraftKit{},
 	})
 
-	tmpDir := t.TempDir()
-	err := Build(ctx, nil, tmpDir)
-	if err == nil {
-		t.Fatal("expected error when running Build with empty args and nil opts, got nil")
-	}
-
-	if !errors.Is(err, ErrContextNotBuildable) {
-		t.Errorf("expected ErrContextNotBuildable, got: %v", err)
-	}
-}
-
-func TestBuildRunContextNotBuildable(t *testing.T) {
-	ctx := config.WithConfigManager(context.Background(), &config.ConfigManager[config.KraftKit]{
-		Config: &config.KraftKit{},
-	})
-
-	tmpDir := t.TempDir()
-	opts := &BuildOptions{
-		Workdir: tmpDir,
-	}
-
-	err := Build(ctx, opts)
-	if err == nil {
-		t.Fatal("expected error when building empty directory, got nil")
-	}
-
-	if !errors.Is(err, ErrContextNotBuildable) {
-		t.Errorf("expected ErrContextNotBuildable, got: %v", err)
+	for _, tc := range []struct {
+		name  string
+		setup func(tmpDir string) (*BuildOptions, []string)
+	}{
+		{
+			name: "nil options with workdir arg",
+			setup: func(tmpDir string) (*BuildOptions, []string) {
+				return nil, []string{tmpDir}
+			},
+		},
+		{
+			name: "Workdir option set on empty directory",
+			setup: func(tmpDir string) (*BuildOptions, []string) {
+				return &BuildOptions{Workdir: tmpDir}, nil
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, args := tc.setup(t.TempDir())
+			err := Build(ctx, opts, args...)
+			if err == nil {
+				t.Fatal("expected ErrContextNotBuildable, got nil")
+			}
+			if !errors.Is(err, ErrContextNotBuildable) {
+				t.Errorf("expected ErrContextNotBuildable, got: %v", err)
+			}
+		})
 	}
 }
