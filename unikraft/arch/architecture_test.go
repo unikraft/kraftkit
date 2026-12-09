@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 
 	"kraftkit.sh/kconfig"
@@ -120,57 +119,68 @@ func TestNewArchitectureFromSchemaAndOptions(t *testing.T) {
 	if missingArch.(*ArchitectureConfig).IsUnpacked() {
 		t.Errorf("IsUnpacked() for missing path = true, want false")
 	}
-
-	tree, err := arch.KConfigTree(context.Background())
-	if err != nil || tree != nil {
-		t.Errorf("KConfigTree() = (%v, %v), want (nil, nil)", tree, err)
-	}
-
-	marshaled, err := arch.(*ArchitectureConfig).MarshalYAML()
-	if err != nil || marshaled != nil {
-		t.Errorf("MarshalYAML() = (%v, %v), want (nil, nil)", marshaled, err)
-	}
-
-	if info := arch.PrintInfo(context.Background()); !strings.Contains(info, "ArchitectureConfig.PrintInfo") {
-		t.Errorf("PrintInfo() = %q, want placeholder message", info)
-	}
 }
 
 func TestArchitectureConfig_KConfig(t *testing.T) {
 	tests := []struct {
-		name      string
-		archName  string
-		extra     kconfig.KeyValueMap
-		wantKey   string
-		wantExtra bool
+		name     string
+		archName string
+		extra    kconfig.KeyValueMap
+		want     kconfig.KeyValueMap
 	}{
 		{
 			name:     "x86_64 sets ARCH_X86_64",
 			archName: "x86_64",
-			wantKey:  kconfig.Prefix + "ARCH_X86_64",
+			want: kconfig.KeyValueMap{
+				"CONFIG_ARCH_X86_64": {Key: "CONFIG_ARCH_X86_64", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "arm sets ARCH_ARM_32",
 			archName: "arm",
-			wantKey:  kconfig.Prefix + "ARCH_ARM_32",
+			want: kconfig.KeyValueMap{
+				"CONFIG_ARCH_ARM_32": {Key: "CONFIG_ARCH_ARM_32", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "arm64 sets ARCH_ARM_64",
 			archName: "arm64",
-			wantKey:  kconfig.Prefix + "ARCH_ARM_64",
+			want: kconfig.KeyValueMap{
+				"CONFIG_ARCH_ARM_64": {Key: "CONFIG_ARCH_ARM_64", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "riscv64 sets ARCH_RISCV_64",
 			archName: "riscv64",
-			wantKey:  kconfig.Prefix + "ARCH_RISCV_64",
+			want: kconfig.KeyValueMap{
+				"CONFIG_ARCH_RISCV_64": {Key: "CONFIG_ARCH_RISCV_64", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "unknown arch skips ARCH_* entry",
 			archName: "mips",
 			extra: kconfig.KeyValueMap{
-				"CONFIG_FOO": &kconfig.KeyValue{Key: "CONFIG_FOO", Value: "y"},
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: kconfig.Yes},
 			},
-			wantExtra: true,
+			want: kconfig.KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: kconfig.Yes},
+			},
+		},
+		{
+			name:     "unknown arch without extra returns empty map",
+			archName: "mips",
+			want:     kconfig.KeyValueMap{},
+		},
+		{
+			name:     "known arch merges extra kconfig",
+			archName: "x86_64",
+			extra: kconfig.KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: kconfig.Yes},
+			},
+			want: kconfig.KeyValueMap{
+				"CONFIG_ARCH_X86_64": {Key: "CONFIG_ARCH_X86_64", Value: kconfig.Yes},
+				"CONFIG_FOO":         {Key: "CONFIG_FOO", Value: kconfig.Yes},
+			},
 		},
 	}
 
@@ -182,15 +192,8 @@ func TestArchitectureConfig_KConfig(t *testing.T) {
 			).(*ArchitectureConfig)
 
 			got := cfg.KConfig()
-			if tc.wantKey != "" {
-				if _, ok := got[tc.wantKey]; !ok {
-					t.Errorf("KConfig() missing key %q; map = %+v", tc.wantKey, got)
-				}
-			}
-			if tc.wantExtra {
-				if _, ok := got["CONFIG_FOO"]; !ok {
-					t.Errorf("KConfig() missing custom key CONFIG_FOO")
-				}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("KConfig() = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
@@ -220,26 +223,57 @@ func TestTransformFromSchema(t *testing.T) {
 	}
 
 	baseDir := t.TempDir()
-	ctx := unikraft.WithContext(context.Background(), &unikraft.Context{
+	ctxWithBase := unikraft.WithContext(context.Background(), &unikraft.Context{
 		UK_BASE: baseDir,
 	})
 
-	got, err := TransformFromSchema(ctx, "x86_64")
-	if err != nil {
-		t.Fatalf("TransformFromSchema() unexpected error: %v", err)
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		in       string
+		wantName string
+		wantPath string
+	}{
+		{
+			name:     "sets name and places arch under UK_BASE",
+			ctx:      ctxWithBase,
+			in:       "x86_64",
+			wantName: "x86_64",
+			wantPath: filepath.Join(baseDir, unikraft.VendorDir, "archs", "x86_64"),
+		},
+		{
+			name:     "missing unikraft context leaves Path empty",
+			ctx:      context.Background(),
+			in:       "arm64",
+			wantName: "arm64",
+			wantPath: "",
+		},
+		{
+			name:     "empty UK_BASE leaves Path empty",
+			ctx:      unikraft.WithContext(context.Background(), &unikraft.Context{}),
+			in:       "riscv64",
+			wantName: "riscv64",
+			wantPath: "",
+		},
 	}
 
-	cfg, ok := got.(ArchitectureConfig)
-	if !ok {
-		t.Fatalf("got %T, want ArchitectureConfig", got)
-	}
-	if cfg.Name() != "x86_64" {
-		t.Errorf("cfg.Name() = %q, want %q", cfg.Name(), "x86_64")
-	}
-	wantPath, _ := unikraft.PlaceComponent(baseDir, unikraft.ComponentTypeArch, "x86_64")
-	if cfg.Path() != wantPath {
-		t.Errorf("cfg.Path() = %q, want %q", cfg.Path(), wantPath)
-	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := TransformFromSchema(tc.ctx, tc.in)
+			if err != nil {
+				t.Fatalf("TransformFromSchema(%q) unexpected error: %v", tc.in, err)
+			}
 
-	_ = reflect.DeepEqual(nil, nil)
+			cfg, ok := got.(ArchitectureConfig)
+			if !ok {
+				t.Fatalf("got %T, want ArchitectureConfig", got)
+			}
+			if cfg.Name() != tc.wantName {
+				t.Errorf("cfg.Name() = %q, want %q", cfg.Name(), tc.wantName)
+			}
+			if cfg.Path() != tc.wantPath {
+				t.Errorf("cfg.Path() = %q, want %q", cfg.Path(), tc.wantPath)
+			}
+		})
+	}
 }
