@@ -179,3 +179,37 @@ func TestNewKeyValueMapFromSlice(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyValueMapString(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "yes", value: "y", want: "CONFIG_FOO=y\n"},
+		{name: "no", value: "n", want: "# CONFIG_FOO is not set\n"},
+		{name: "decimal", value: "42", want: "CONFIG_FOO=42\n"},
+		{name: "negative decimal", value: "-1", want: "CONFIG_FOO=-1\n"},
+		{name: "hex lowercase", value: "0x400000000", want: "CONFIG_FOO=0x400000000\n"},
+		{name: "hex mixed case digits", value: "0x00aAbB", want: "CONFIG_FOO=0x00aAbB\n"},
+		{name: "hex uppercase prefix", value: "0XFF", want: "CONFIG_FOO=0XFF\n"},
+		{name: "string", value: "root", want: "CONFIG_FOO=\"root\"\n"},
+		{name: "string with quotes", value: `a"b`, want: "CONFIG_FOO=\"a\\\"b\"\n"},
+		{name: "empty string", value: "", want: "CONFIG_FOO=\"\"\n"},
+		{name: "hex prefix only", value: "0x", want: "CONFIG_FOO=\"0x\"\n"},
+		{name: "invalid hex digits", value: "0xZZ", want: "CONFIG_FOO=\"0xZZ\"\n"},
+		{name: "hex without prefix", value: "ff", want: "CONFIG_FOO=\"ff\"\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			kvm := KeyValueMap{
+				"CONFIG_FOO": {Key: "CONFIG_FOO", Value: tt.value},
+			}
+
+			if got := kvm.String(); got != tt.want {
+				t.Errorf("String() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
