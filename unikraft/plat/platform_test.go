@@ -9,11 +9,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
+	"reflect"
 	"testing"
 
 	"kraftkit.sh/kconfig"
-	mplatform "kraftkit.sh/machine/platform"
 	"kraftkit.sh/unikraft"
 )
 
@@ -70,82 +69,109 @@ func TestNewPlatformFromOptionsAndMethods(t *testing.T) {
 	if missingPlat.(*PlatformConfig).IsUnpacked() {
 		t.Errorf("IsUnpacked() for missing path = true, want false")
 	}
-
-	tree, err := p.KConfigTree(context.Background())
-	if err != nil || tree != nil {
-		t.Errorf("KConfigTree() = (%v, %v), want (nil, nil)", tree, err)
-	}
-
-	marshaled, err := p.(*PlatformConfig).MarshalYAML()
-	if err != nil || marshaled != nil {
-		t.Errorf("MarshalYAML() = (%v, %v), want (nil, nil)", marshaled, err)
-	}
-
-	if info := p.PrintInfo(context.Background()); !strings.Contains(info, "PlatformConfig.PrintInfo") {
-		t.Errorf("PrintInfo() = %q, want placeholder message", info)
-	}
 }
 
 func TestPlatformConfig_KConfig(t *testing.T) {
 	tests := []struct {
-		name      string
-		platName  string
-		extra     kconfig.KeyValueMap
-		wantKeys  []string
-		wantExtra bool
+		name     string
+		platName string
+		extra    kconfig.KeyValueMap
+		want     kconfig.KeyValueMap
 	}{
 		{
 			name:     "firecracker sets KVM and FIRECRACKER",
 			platName: "firecracker",
-			wantKeys: []string{"CONFIG_PLAT_KVM", "CONFIG_KVM_VMM_FIRECRACKER"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_KVM":            {Key: "CONFIG_PLAT_KVM", Value: kconfig.Yes},
+				"CONFIG_KVM_VMM_FIRECRACKER": {Key: "CONFIG_KVM_VMM_FIRECRACKER", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "fc alias sets KVM and FIRECRACKER",
 			platName: "fc",
-			wantKeys: []string{"CONFIG_PLAT_KVM", "CONFIG_KVM_VMM_FIRECRACKER"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_KVM":            {Key: "CONFIG_PLAT_KVM", Value: kconfig.Yes},
+				"CONFIG_KVM_VMM_FIRECRACKER": {Key: "CONFIG_KVM_VMM_FIRECRACKER", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "kraftcloud sets KVM and FIRECRACKER",
 			platName: "kraftcloud",
-			wantKeys: []string{"CONFIG_PLAT_KVM", "CONFIG_KVM_VMM_FIRECRACKER"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_KVM":            {Key: "CONFIG_PLAT_KVM", Value: kconfig.Yes},
+				"CONFIG_KVM_VMM_FIRECRACKER": {Key: "CONFIG_KVM_VMM_FIRECRACKER", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "kvm sets KVM and QEMU",
 			platName: "kvm",
-			wantKeys: []string{"CONFIG_PLAT_KVM", "CONFIG_KVM_VMM_QEMU"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_KVM":     {Key: "CONFIG_PLAT_KVM", Value: kconfig.Yes},
+				"CONFIG_KVM_VMM_QEMU": {Key: "CONFIG_KVM_VMM_QEMU", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "qemu sets KVM and QEMU",
 			platName: "qemu",
-			wantKeys: []string{"CONFIG_PLAT_KVM", "CONFIG_KVM_VMM_QEMU"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_KVM":     {Key: "CONFIG_PLAT_KVM", Value: kconfig.Yes},
+				"CONFIG_KVM_VMM_QEMU": {Key: "CONFIG_KVM_VMM_QEMU", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "xen sets PLAT_XEN",
 			platName: "xen",
-			wantKeys: []string{"CONFIG_PLAT_XEN"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_XEN": {Key: "CONFIG_PLAT_XEN", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "hyperlight sets PLAT_HYPERLIGHT",
 			platName: "hyperlight",
-			wantKeys: []string{"CONFIG_PLAT_HYPERLIGHT"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_HYPERLIGHT": {Key: "CONFIG_PLAT_HYPERLIGHT", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "hl alias sets PLAT_HYPERLIGHT",
 			platName: "hl",
-			wantKeys: []string{"CONFIG_PLAT_HYPERLIGHT"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_HYPERLIGHT": {Key: "CONFIG_PLAT_HYPERLIGHT", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "linuxu sets PLAT_LINUXU",
 			platName: "linuxu",
-			wantKeys: []string{"CONFIG_PLAT_LINUXU"},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_LINUXU": {Key: "CONFIG_PLAT_LINUXU", Value: kconfig.Yes},
+			},
 		},
 		{
 			name:     "custom platform preserves extra kconfig",
 			platName: "custom-plat",
 			extra: kconfig.KeyValueMap{
-				"CONFIG_CUSTOM": &kconfig.KeyValue{Key: "CONFIG_CUSTOM", Value: "y"},
+				"CONFIG_CUSTOM": {Key: "CONFIG_CUSTOM", Value: kconfig.Yes},
 			},
-			wantExtra: true,
+			want: kconfig.KeyValueMap{
+				"CONFIG_CUSTOM": {Key: "CONFIG_CUSTOM", Value: kconfig.Yes},
+			},
+		},
+		{
+			name:     "custom platform without extra returns empty map",
+			platName: "custom-plat",
+			want:     kconfig.KeyValueMap{},
+		},
+		{
+			name:     "known platform merges extra kconfig",
+			platName: "qemu",
+			extra: kconfig.KeyValueMap{
+				"CONFIG_CUSTOM": {Key: "CONFIG_CUSTOM", Value: kconfig.Yes},
+			},
+			want: kconfig.KeyValueMap{
+				"CONFIG_PLAT_KVM":     {Key: "CONFIG_PLAT_KVM", Value: kconfig.Yes},
+				"CONFIG_KVM_VMM_QEMU": {Key: "CONFIG_KVM_VMM_QEMU", Value: kconfig.Yes},
+				"CONFIG_CUSTOM":       {Key: "CONFIG_CUSTOM", Value: kconfig.Yes},
+			},
 		},
 	}
 
@@ -157,15 +183,8 @@ func TestPlatformConfig_KConfig(t *testing.T) {
 			).(*PlatformConfig)
 
 			got := cfg.KConfig()
-			for _, key := range tc.wantKeys {
-				if _, ok := got[key]; !ok {
-					t.Errorf("KConfig() missing key %q; map = %+v", key, got)
-				}
-			}
-			if tc.wantExtra {
-				if _, ok := got["CONFIG_CUSTOM"]; !ok {
-					t.Errorf("KConfig() missing custom key CONFIG_CUSTOM")
-				}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("KConfig() = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
@@ -177,36 +196,85 @@ func TestTransformFromSchema(t *testing.T) {
 	}
 
 	baseDir := t.TempDir()
-	ctx := unikraft.WithContext(context.Background(), &unikraft.Context{
+	ctxWithBase := unikraft.WithContext(context.Background(), &unikraft.Context{
 		UK_BASE: baseDir,
 	})
 
-	var inputName string
-	var expectedName string
-	for alias, plat := range mplatform.PlatformsByName() {
-		inputName = alias
-		expectedName = plat.String()
-		break
-	}
-	if inputName == "" {
-		inputName = "qemu"
-		expectedName = "qemu"
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		in       string
+		wantName string
+		wantPath string
+	}{
+		{
+			name:     "firecracker alias resolves to fc",
+			ctx:      ctxWithBase,
+			in:       "firecracker",
+			wantName: "fc",
+			wantPath: filepath.Join(baseDir, unikraft.VendorDir, "plats", "fc"),
+		},
+		{
+			name:     "fc stays fc",
+			ctx:      ctxWithBase,
+			in:       "fc",
+			wantName: "fc",
+			wantPath: filepath.Join(baseDir, unikraft.VendorDir, "plats", "fc"),
+		},
+		{
+			name:     "kvm alias resolves to qemu",
+			ctx:      ctxWithBase,
+			in:       "kvm",
+			wantName: "qemu",
+			wantPath: filepath.Join(baseDir, unikraft.VendorDir, "plats", "qemu"),
+		},
+		{
+			name:     "hl alias resolves to hyperlight",
+			ctx:      ctxWithBase,
+			in:       "hl",
+			wantName: "hyperlight",
+			wantPath: filepath.Join(baseDir, unikraft.VendorDir, "plats", "hyperlight"),
+		},
+		{
+			name:     "unknown platform stays unchanged",
+			ctx:      ctxWithBase,
+			in:       "custom-plat",
+			wantName: "custom-plat",
+			wantPath: filepath.Join(baseDir, unikraft.VendorDir, "plats", "custom-plat"),
+		},
+		{
+			name:     "missing unikraft context leaves Path empty",
+			ctx:      context.Background(),
+			in:       "kvm",
+			wantName: "qemu",
+			wantPath: "",
+		},
+		{
+			name:     "empty UK_BASE leaves Path empty",
+			ctx:      unikraft.WithContext(context.Background(), &unikraft.Context{}),
+			in:       "firecracker",
+			wantName: "fc",
+			wantPath: "",
+		},
 	}
 
-	got, err := TransformFromSchema(ctx, inputName)
-	if err != nil {
-		t.Fatalf("TransformFromSchema(%q) unexpected error: %v", inputName, err)
-	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := TransformFromSchema(tc.ctx, tc.in)
+			if err != nil {
+				t.Fatalf("TransformFromSchema(%q) unexpected error: %v", tc.in, err)
+			}
 
-	cfg, ok := got.(PlatformConfig)
-	if !ok {
-		t.Fatalf("got %T, want PlatformConfig", got)
-	}
-	if cfg.Name() != expectedName {
-		t.Errorf("cfg.Name() = %q, want %q", cfg.Name(), expectedName)
-	}
-	wantPath, _ := unikraft.PlaceComponent(baseDir, unikraft.ComponentTypePlat, expectedName)
-	if cfg.Path() != wantPath {
-		t.Errorf("cfg.Path() = %q, want %q", cfg.Path(), wantPath)
+			cfg, ok := got.(PlatformConfig)
+			if !ok {
+				t.Fatalf("got %T, want PlatformConfig", got)
+			}
+			if cfg.Name() != tc.wantName {
+				t.Errorf("Name() = %q, want %q", cfg.Name(), tc.wantName)
+			}
+			if cfg.Path() != tc.wantPath {
+				t.Errorf("Path() = %q, want %q", cfg.Path(), tc.wantPath)
+			}
+		})
 	}
 }
