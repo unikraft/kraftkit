@@ -230,6 +230,23 @@ func (opts *RunOptions) Pre(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// targetFilters returns the architecture and platform provided on the command
+// line in the form expected by target.Filter: "auto" does not filter and
+// platform aliases are resolved to their canonical names.
+func (opts *RunOptions) targetFilters() (string, string) {
+	arch := opts.Architecture
+	if arch == "auto" {
+		arch = ""
+	}
+
+	plat := mplatform.PlatformByName(opts.Platform).String()
+	if plat == "auto" {
+		plat = ""
+	}
+
+	return arch, plat
+}
+
 func (opts *RunOptions) detectAndSetHostPlatform(ctx context.Context) error {
 	var err error
 

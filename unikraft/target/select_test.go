@@ -111,6 +111,24 @@ func TestFilter(t *testing.T) {
 			wantNames: []string{"shared"},
 		},
 		{
+			name:      "plat/arch shorthand and plat",
+			targ:      "qemu/arm64",
+			plat:      "qemu",
+			wantNames: []string{"app-qemu-arm"},
+		},
+		{
+			name:      "conflicting plat/arch shorthand and plat returns empty",
+			targ:      "fc/x86_64",
+			plat:      "qemu",
+			wantNames: nil,
+		},
+		{
+			name:      "conflicting arch and target name returns empty",
+			arch:      "x86_64",
+			targ:      "app-qemu-arm",
+			wantNames: nil,
+		},
+		{
 			name:      "no match returns empty",
 			arch:      "riscv64",
 			plat:      "qemu",
