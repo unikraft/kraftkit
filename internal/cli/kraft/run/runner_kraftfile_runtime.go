@@ -117,16 +117,17 @@ func (runner *runnerKraftfileRuntime) Prepare(ctx context.Context, opts *RunOpti
 		targ = targets[0]
 	} else if len(targets) > 1 {
 		// Filter project targets by any provided CLI options
+		filterArch, filterPlat := opts.targetFilters()
 		targets = target.Filter(
 			targets,
-			"",
-			"",
+			filterArch,
+			filterPlat,
 			opts.Target,
 		)
 
 		switch {
 		case len(targets) == 0:
-			return fmt.Errorf("could not detect any project targets based on %s/%s", opts.platform.String(), opts.Architecture)
+			return fmt.Errorf("could not detect any project targets based on --plat=%q --arch=%q --target=%q", opts.Platform, opts.Architecture, opts.Target)
 
 		case len(targets) == 1:
 			targ = targets[0]
