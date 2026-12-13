@@ -23,6 +23,8 @@ updates:
       # HACK: pending resolution of https://github.com/containerd/containerd/issues/12493
       - dependency-name: "github.com/opencontainers/runc"
       - dependency-name: "github.com/opencontainers/runtime-spec"
+      # Versions from v0.0.35 reject self-hosted GitLab and git.* hosts.
+      - dependency-name: "github.com/kubescape/go-git-url"
     groups:
       go-deps:
         applies-to: version-updates
