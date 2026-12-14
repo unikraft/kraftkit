@@ -549,12 +549,10 @@ func (manifest *Manifest) Save(ctx context.Context, fullref string, onProgress f
 					return nil
 				}
 
-				if info, _ := manifest.handle.DigestInfo(ctx, manifest.layers[i].blob.desc.Digest); info != nil {
-					return nil
-				}
-
-				if _, err := manifest.AddBlob(egCtx, ref.Name(), manifest.layers[i].blob); err != nil {
-					return fmt.Errorf("failed to push layer: %d: %v", i, err)
+				if info, _ := manifest.handle.DigestInfo(ctx, manifest.layers[i].blob.desc.Digest); info == nil {
+					if _, err := manifest.AddBlob(egCtx, ref.Name(), manifest.layers[i].blob); err != nil {
+						return fmt.Errorf("failed to push layer: %d: %v", i, err)
+					}
 				}
 
 				// Remove any potential lingering temporary files.
