@@ -1,17 +1,15 @@
 package textinput
 
 import (
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/erikgeiser/promptkit/textinput"
+
+	"kraftkit.sh/tui"
 )
 
-var queryMark = lipgloss.NewStyle().
-	Background(lipgloss.Color("12")).
-	Foreground(lipgloss.AdaptiveColor{
-		Light: "0",
-		Dark:  "15",
-	}).
-	Render
+var queryMark = tui.AdaptiveRenderer(lipgloss.NewStyle().
+	Background(lipgloss.Color("12")),
+	lipgloss.Color("0"), lipgloss.Color("15"))
 
 // NewSpecify is a utility method used in a CLI context to prompt the user with
 // a question to specify answer as string.

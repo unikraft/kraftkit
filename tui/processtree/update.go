@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
 )
 
 func (pt *ProcessTree) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -33,7 +33,7 @@ func (pt *ProcessTree) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	})
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c":
 			pt.quitting = true
@@ -71,7 +71,8 @@ func (pt *ProcessTree) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return pt, tea.Batch(cmds...)
 
 	case processExitMsg:
-		cmds = append(cmds, msg.timer.Stop())
+		// Stop the timer now. Update does not send messages to items that are not running.
+		msg.timer, _ = msg.timer.Update(msg.timer.Stop()())
 
 		if msg.status == StatusSuccess ||
 			msg.status == StatusFailed ||

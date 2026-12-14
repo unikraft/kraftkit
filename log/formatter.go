@@ -14,9 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/term"
+
+	"kraftkit.sh/tui"
 )
 
 const defaultTimestampFormat = time.RFC3339Nano
@@ -24,36 +26,15 @@ const defaultTimestampFormat = time.RFC3339Nano
 var (
 	baseTimestamp      time.Time    = time.Now()
 	defaultColorScheme *ColorScheme = &ColorScheme{
-		InfoLevel: lipgloss.NewStyle().Background(lipgloss.Color("8")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		WarnLevel: lipgloss.NewStyle().Background(lipgloss.Color("11")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		ErrorLevel: lipgloss.NewStyle().Background(lipgloss.Color("9")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		FatalLevel: lipgloss.NewStyle().Background(lipgloss.Color("9")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		PanicLevel: lipgloss.NewStyle().Background(lipgloss.Color("9")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		DebugLevel: lipgloss.NewStyle().Background(lipgloss.Color("12")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		TraceLevel: lipgloss.NewStyle().Background(lipgloss.Color("0")).Foreground(lipgloss.Color("15")).Render,
-		Prefix: lipgloss.NewStyle().Background(lipgloss.Color("8")).Foreground(lipgloss.AdaptiveColor{
-			Light: "15",
-			Dark:  "0",
-		}).Render,
-		Timestamp: lipgloss.NewStyle().Render,
+		InfoLevel:  levelRenderer("8"),
+		WarnLevel:  levelRenderer("11"),
+		ErrorLevel: levelRenderer("9"),
+		FatalLevel: levelRenderer("9"),
+		PanicLevel: levelRenderer("9"),
+		DebugLevel: levelRenderer("12"),
+		TraceLevel: tui.Renderer(lipgloss.NewStyle().Background(lipgloss.Color("0")).Foreground(lipgloss.Color("15"))),
+		Prefix:     levelRenderer("8"),
+		Timestamp:  lipgloss.NewStyle().Render,
 	}
 	noColorsColorScheme *ColorScheme = &ColorScheme{
 		InfoLevel:  lipgloss.NewStyle().Render,
@@ -67,6 +48,12 @@ var (
 		Timestamp:  lipgloss.NewStyle().Render,
 	}
 )
+
+// levelRenderer renders text on the background color bg.
+func levelRenderer(bg string) renderFunc {
+	return tui.AdaptiveRenderer(lipgloss.NewStyle().Background(lipgloss.Color(bg)),
+		lipgloss.Color("15"), lipgloss.Color("0"))
+}
 
 func miniTS() int {
 	return int(time.Since(baseTimestamp) / time.Second)

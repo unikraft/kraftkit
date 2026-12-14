@@ -11,15 +11,17 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/stopwatch"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/LastPossum/kamino"
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/stopwatch"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/muesli/termenv"
+	"github.com/charmbracelet/colorprofile"
 	"golang.org/x/term"
 
 	"kraftkit.sh/iostreams"
 	"kraftkit.sh/log"
+	"kraftkit.sh/tui"
 )
 
 type (
@@ -95,7 +97,7 @@ func NewProcessTree(ctx context.Context, opts []ProcessTreeOption, tree ...*Proc
 	pt := &ProcessTree{
 		tree:      tree,
 		ctx:       ctx,
-		timer:     stopwatch.NewWithInterval(time.Millisecond * 100),
+		timer:     stopwatch.New(stopwatch.WithInterval(time.Millisecond * 100)),
 		channel:   make(chan *ProcessTreeItem),
 		errChan:   make(chan error),
 		finished:  0,
@@ -135,7 +137,7 @@ func NewProcessTree(ctx context.Context, opts []ProcessTreeOption, tree ...*Proc
 		logger.Out = item
 
 		if formatter, ok := logger.Formatter.(*log.TextFormatter); ok {
-			formatter.ForceColors = termenv.DefaultOutput().ColorProfile() != termenv.Ascii
+			formatter.ForceColors = lipgloss.Writer.Profile > colorprofile.ASCII
 			formatter.ForceFormatting = true
 			logger.Formatter = formatter
 		}
@@ -171,7 +173,7 @@ func NewProcessTreeItem(textLeft, textRight string, process SpinnerProcess, chil
 		process:   process,
 		status:    StatusPending,
 		children:  children,
-		timer:     stopwatch.NewWithInterval(time.Millisecond * 100),
+		timer:     stopwatch.New(stopwatch.WithInterval(time.Millisecond * 100)),
 		logChan:   make(chan *ProcessTreeItem),
 		spinner:   spinner.New(),
 	}
@@ -225,6 +227,8 @@ func (pt *ProcessTree) Start() error {
 		pt.width, _, _ = term.GetSize(int(os.Stdout.Fd()))
 	}
 
+	// Query the terminal before the program reads it.
+	_ = tui.HasDarkBackground()
 	tprog = tea.NewProgram(pt, teaOpts...)
 
 	if _, err := tprog.Run(); err != nil {
