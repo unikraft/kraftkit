@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	runMemory = "64Mi"
+	runMemory = "128Mi"
 	httpPort  = "8080:8080"
 
 	buildTimeout   = 20 * time.Minute
