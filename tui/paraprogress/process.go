@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/bubbles/progress"
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/stopwatch"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/progress"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/stopwatch"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/muesli/reflow/indent"
 
 	"kraftkit.sh/log"
@@ -91,7 +91,7 @@ func NewProcess(name string, processFunc func(context.Context, func(float64)) er
 		Name:        name,
 		spinner:     spinner.New(),
 		progress:    progress.New(),
-		timer:       stopwatch.NewWithInterval(time.Millisecond * 100),
+		timer:       stopwatch.New(stopwatch.WithInterval(time.Millisecond * 100)),
 		Status:      StatusPending,
 		NameWidth:   len(name),
 		processFunc: processFunc,
@@ -99,8 +99,8 @@ func NewProcess(name string, processFunc func(context.Context, func(float64)) er
 
 	d.progress.Full = '•'
 	d.progress.Empty = ' '
-	d.progress.EmptyColor = ""
-	d.progress.FullColor = "245"
+	d.progress.EmptyColor = nil
+	d.progress.FullColor = lipgloss.Color("245")
 	d.progress.ShowPercentage = true
 	d.progress.PercentFormat = " %3.0f%%"
 
@@ -273,7 +273,7 @@ func (p Process) View() string {
 		Width(p.NameWidth + 1).
 		Render(p.Name)
 
-	p.progress.Width = p.width - width(middle) - leftWidth - rightWidth
+	p.progress.SetWidth(p.width - width(middle) - leftWidth - rightWidth)
 	middle += p.progress.ViewAs(p.percent)
 
 	s := lipgloss.JoinHorizontal(lipgloss.Top,

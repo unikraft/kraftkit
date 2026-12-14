@@ -7,15 +7,16 @@ package processtree
 import (
 	"strconv"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/muesli/reflow/indent"
 	"kraftkit.sh/tui"
 	"kraftkit.sh/utils"
 )
 
-func (pt ProcessTree) View() string {
+func (pt ProcessTree) View() tea.View {
 	if pt.norender {
-		return ""
+		return tea.NewView("")
 	}
 
 	s := ""
@@ -53,7 +54,7 @@ func (pt ProcessTree) View() string {
 		s += tui.TextLightGray("ctrl+c to cancel\n")
 	}
 
-	return s
+	return tea.NewView(s)
 }
 
 func (stm ProcessTree) printItem(pti *ProcessTreeItem, offset uint) string {

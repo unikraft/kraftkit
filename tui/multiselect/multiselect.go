@@ -8,14 +8,13 @@ package multiselect
 import (
 	"fmt"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"kraftkit.sh/tui"
 )
 
-var selectedText = lipgloss.NewStyle().
-	Foreground(lipgloss.Color("32")).
-	Render
+var selectedText = tui.Renderer(lipgloss.NewStyle().
+	Foreground(lipgloss.Color("32")))
 
 // MultiSelect is a utility method used in a CLI context to prompt the
 // user given a slice of options based on the generic type.
@@ -29,6 +28,8 @@ func MultiSelect[T fmt.Stringer](question string, options ...T) ([]T, error) {
 		})
 	}
 
+	// Query the terminal before the program reads it.
+	_ = tui.HasDarkBackground()
 	p := tea.NewProgram(&model{
 		question: question,
 		options:  items,
@@ -70,13 +71,13 @@ func (m model) Init() tea.Cmd {
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch typed := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m, m.handleKeyMsg(typed)
 	}
 	return m, nil
 }
 
-func (m *model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
+func (m *model) handleKeyMsg(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		m.quitting = true
@@ -84,7 +85,7 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	case "enter":
 		m.quitting = true
 		return tea.Quit
-	case " ", "x", "y":
+	case "space", "x", "y":
 		m.options[m.item].checked = !m.options[m.item].checked
 	case "up":
 		if m.item > 0 {
@@ -98,7 +99,7 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (m *model) View() string {
+func (m *model) View() tea.View {
 	out := tui.TextWhiteBgBlue("[?]") + " " + m.question + ":\n"
 
 	for i, item := range m.options {
@@ -124,5 +125,5 @@ func (m *model) View() string {
 		out += "use arrow keys; space, y or x to select; enter to continue"
 	}
 
-	return out
+	return tea.NewView(out)
 }

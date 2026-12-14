@@ -10,10 +10,10 @@ import (
 	"os"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/LastPossum/kamino"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	"github.com/charmbracelet/colorprofile"
 	"golang.org/x/term"
 	"kraftkit.sh/iostreams"
 	"kraftkit.sh/log"
@@ -95,7 +95,7 @@ func NewParaProgress(ctx context.Context, processes []*Process, opts ...ParaProg
 			// to force the formatting so that the output looks seamless with the
 			// style of the TUI.
 			if formatter, ok := logger.Formatter.(*log.TextFormatter); ok {
-				formatter.ForceColors = termenv.DefaultOutput().ColorProfile() != termenv.Ascii
+				formatter.ForceColors = lipgloss.Writer.Profile > colorprofile.ASCII
 				formatter.ForceFormatting = true
 				logger.Formatter = formatter
 			}
@@ -143,6 +143,8 @@ func (pd *ParaProgress) Start() error {
 		pd.width, pd.maxConcurrent, _ = term.GetSize(int(os.Stdout.Fd()))
 	}
 
+	// Query the terminal before the program reads it.
+	_ = tui.HasDarkBackground()
 	tprog = tea.NewProgram(pd, teaOpts...)
 
 	// Restore the old output for the IOStreams which is manipulated per process.
@@ -181,8 +183,8 @@ func (md *ParaProgress) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
-	// tea.KeyMsg is sent whenever there is a keyboard interrupt
-	case tea.KeyMsg:
+	// tea.KeyPressMsg is sent whenever there is a keyboard interrupt
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c":
 			md.quitting = true
@@ -237,9 +239,9 @@ func (md *ParaProgress) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return md, tea.Batch(cmds...)
 }
 
-func (md ParaProgress) View() string {
+func (md ParaProgress) View() tea.View {
 	if md.norender {
-		return ""
+		return tea.NewView("")
 	}
 
 	var content []string
@@ -254,5 +256,5 @@ func (md ParaProgress) View() string {
 		content = append(content, tui.TextLightGray("ctrl+c to cancel"))
 	}
 
-	return lipgloss.JoinVertical(lipgloss.Left, content...)
+	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left, content...))
 }
