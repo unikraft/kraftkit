@@ -237,6 +237,29 @@ func (kvm KeyValueMap) AllNoOrUnset(keys ...string) bool {
 	return true
 }
 
+// isNumber returns whether the value is a decimal integer, which Kconfig expects
+// unquoted.
+func isNumber(value string) bool {
+	_, err := strconv.Atoi(value)
+	return err == nil
+}
+
+// isHex returns whether the value is a hexadecimal number with a "0x" or "0X"
+// prefix, which Kconfig expects unquoted for options of type hex.
+func isHex(value string) bool {
+	if len(value) < 3 || value[0] != '0' || (value[1] != 'x' && value[1] != 'X') {
+		return false
+	}
+
+	for _, c := range value[2:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+
+	return true
+}
+
 // String returns the serialized string representing a .config file
 func (kvm KeyValueMap) String() string {
 	var ret strings.Builder
@@ -251,7 +274,7 @@ func (kvm KeyValueMap) String() string {
 			ret.WriteString("=")
 			if v.Value == "y" {
 				ret.WriteString(v.Value)
-			} else if _, err := strconv.Atoi(v.Value); err == nil {
+			} else if isNumber(v.Value) || isHex(v.Value) {
 				ret.WriteString(v.Value)
 			} else {
 				ret.WriteString("\"")
