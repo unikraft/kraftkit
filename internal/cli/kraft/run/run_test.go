@@ -37,3 +37,27 @@ func TestRunOptionsStartOptions(t *testing.T) {
 		t.Error("startOptions() did not carry PrefixName")
 	}
 }
+
+func TestTargetFilters(t *testing.T) {
+	tests := []struct {
+		arch, plat         string
+		wantArch, wantPlat string
+	}{
+		{},
+		{arch: "auto", plat: "auto"},
+		{arch: "x86_64", plat: "qemu", wantArch: "x86_64", wantPlat: "qemu"},
+		{plat: "kvm", wantPlat: "qemu"},
+		{plat: "firecracker", wantPlat: "fc"},
+		{plat: "hl", wantPlat: "hyperlight"},
+	}
+
+	for _, tt := range tests {
+		opts := &RunOptions{Architecture: tt.arch, Platform: tt.plat}
+
+		arch, plat := opts.targetFilters()
+		if arch != tt.wantArch || plat != tt.wantPlat {
+			t.Errorf("targetFilters() with arch=%q plat=%q = (%q, %q), want (%q, %q)",
+				tt.arch, tt.plat, arch, plat, tt.wantArch, tt.wantPlat)
+		}
+	}
+}
