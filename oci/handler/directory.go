@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"kraftkit.sh/archive"
 	"kraftkit.sh/config"
 	"kraftkit.sh/internal/lockedfile"
 	"kraftkit.sh/internal/set"
@@ -1521,12 +1522,17 @@ func (handle *DirectoryHandler) UnpackImage(ctx context.Context, fullref string,
 
 		for {
 			hdr, err := tr.Next()
-			if err != nil {
+			if err == io.EOF {
 				break
+			} else if err != nil {
+				return nil, fmt.Errorf("reading layer %s: %w", digest.Hex, err)
 			}
 
 			// Write the file to the destination
-			path := filepath.Join(dest, hdr.Name)
+			path, err := archive.SafeJoin(dest, hdr.Name)
+			if err != nil {
+				return nil, err
+			}
 
 			// If the file is a directory, create it
 			if hdr.Typeflag == tar.TypeDir {

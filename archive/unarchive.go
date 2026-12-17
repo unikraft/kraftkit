@@ -178,13 +178,15 @@ func Untar(src io.Reader, dst string, opts ...UnarchiveOption) error {
 			return err
 		}
 
-		var path string
+		name := header.Name
 		if uc.stripComponents > 0 {
 			parts := strings.Split(header.Name, string(filepath.Separator))
-			path = strings.Join(parts[uc.stripComponents:], string(filepath.Separator))
-			path = filepath.Join(dst, path)
-		} else {
-			path = filepath.Join(dst, header.Name)
+			name = strings.Join(parts[uc.stripComponents:], string(filepath.Separator))
+		}
+
+		path, err := SafeJoin(dst, name)
+		if err != nil {
+			return err
 		}
 
 		info := header.FileInfo()
