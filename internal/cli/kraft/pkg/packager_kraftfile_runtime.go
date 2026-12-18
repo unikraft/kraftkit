@@ -409,12 +409,6 @@ func (p *packagerKraftfileRuntime) Pack(ctx context.Context, opts *PkgOptions, a
 		return nil, fmt.Errorf("could not build rootfs: %w", err)
 	}
 
-	if p.env != nil {
-		p.env = append(opts.Env, p.env...)
-	} else {
-		p.env = opts.Env
-	}
-
 	// If no arguments have been specified, use the ones which are default and
 	// that have been included in the package.
 	if len(opts.Args) == 0 {
