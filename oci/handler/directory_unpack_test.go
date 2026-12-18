@@ -100,10 +100,12 @@ func TestDirectoryHandlerUnpackImagePathTraversal(t *testing.T) {
 	if b, statErr := os.ReadFile(victim); statErr == nil {
 		t.Fatalf("PATH TRAVERSAL: wrote %s (outside %s): %q", victim, dest, b)
 	}
-	if err == nil {
-		t.Fatalf("expected UnpackImage to reject entry escaping dest, got nil error")
+	if err != nil {
+		t.Fatal(err)
 	}
-	// legit in-tree entry must still not have been rejected by the check itself
+	if _, err := os.Stat(filepath.Join(dest, "home", ".bashrc")); err != nil {
+		t.Fatalf("escaping entry was not contained in destination: %v", err)
+	}
 }
 
 // Legitimate OCI layer shapes must still unpack.

@@ -61,8 +61,11 @@ func TestPullArchivePathTraversal(t *testing.T) {
 	if b, e := os.ReadFile(victim); e == nil {
 		t.Fatalf("PATH TRAVERSAL: wrote %s (outside %s): %q", victim, filepath.Join(proj, ".unikraft/libs/evil"), b)
 	}
-	if err == nil {
-		t.Fatal("expected error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(proj, ".unikraft", "libs", "evil", "Makefile.uk")); err != nil {
+		t.Fatalf("escaping entry was not contained in destination: %v", err)
 	}
 }
 

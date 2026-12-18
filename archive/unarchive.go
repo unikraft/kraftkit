@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	securejoin "github.com/cyphar/filepath-securejoin"
 )
 
 // Unarchive takes an input src file and determines (based on its extension)
@@ -123,6 +125,13 @@ func Untar(src io.Reader, dst string, opts ...UnarchiveOption) error {
 		}
 	}
 
+	// SecureJoin does not accept a root with ".." components, which a relative
+	// destination may contain.
+	dst, err := filepath.Abs(dst)
+	if err != nil {
+		return fmt.Errorf("could not resolve destination: %w", err)
+	}
+
 	tr := tar.NewReader(src)
 
 	if uc.stripIfOnlyDir {
@@ -184,9 +193,9 @@ func Untar(src io.Reader, dst string, opts ...UnarchiveOption) error {
 			name = strings.Join(parts[uc.stripComponents:], string(filepath.Separator))
 		}
 
-		path, err := SafeJoin(dst, name)
+		path, err := securejoin.SecureJoin(dst, name)
 		if err != nil {
-			return err
+			return fmt.Errorf("could not resolve path of %q: %w", header.Name, err)
 		}
 
 		info := header.FileInfo()

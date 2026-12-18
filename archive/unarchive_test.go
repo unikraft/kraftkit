@@ -49,8 +49,53 @@ func TestUnarchivePathTraversal(t *testing.T) {
 	if b, e := os.ReadFile(victim); e == nil {
 		t.Fatalf("PATH TRAVERSAL: wrote %s (outside %s): %q", victim, dst, b)
 	}
-	if err == nil {
-		t.Fatal("expected error for escaping entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "Makefile.uk")); err != nil {
+		t.Fatalf("escaping entry was not contained in destination: %v", err)
+	}
+}
+
+// A symlink already present in the destination must not lead outside of it.
+func TestUnarchiveSymlinkInDestination(t *testing.T) {
+	base := t.TempDir()
+	cache := filepath.Join(base, "x.tar.gz")
+	dst := filepath.Join(base, "out")
+	outside := filepath.Join(base, "outside")
+	for _, d := range []string{dst, outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(dst, "link")); err != nil {
+		t.Fatal(err)
+	}
+	mkTarGz(t, cache, map[string]string{"pkg/": "", "pkg/link/": "", "pkg/link/f": "x"},
+		[]string{"pkg/", "pkg/link/", "pkg/link/f"})
+	if err := Unarchive(cache, dst, StripComponents(1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "f")); err == nil {
+		t.Fatal("entry was written outside the destination through a symlink")
+	}
+}
+
+// Destinations such as "../app" are valid and must keep working.
+func TestUnarchiveRelativeDestination(t *testing.T) {
+	base := t.TempDir()
+	cache := filepath.Join(base, "x.tar.gz")
+	mkTarGz(t, cache, map[string]string{"pkg/": "", "pkg/f": "x"}, []string{"pkg/", "pkg/f"})
+	cwd := filepath.Join(base, "cwd")
+	if err := os.Mkdir(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwd)
+	if err := Unarchive(cache, filepath.Join("..", "app"), StripComponents(1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "app", "f")); err != nil {
+		t.Fatal(err)
 	}
 }
 
