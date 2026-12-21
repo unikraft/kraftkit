@@ -7,11 +7,13 @@ package manifest
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/sirupsen/logrus"
 
@@ -158,7 +160,7 @@ func pullArchive(ctx context.Context, manifest *Manifest, resource string, check
 					return fmt.Errorf("could not perform checksum: %v", err)
 				}
 
-				if checksum != string(h.Sum(nil)) {
+				if !strings.EqualFold(checksum, hex.EncodeToString(h.Sum(nil))) {
 					return fmt.Errorf("checksum of package does not match")
 				}
 

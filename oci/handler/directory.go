@@ -31,6 +31,7 @@ import (
 	ociutils "kraftkit.sh/oci/utils"
 
 	"github.com/containerd/containerd/v2/core/content"
+	securejoin "github.com/cyphar/filepath-securejoin"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -1493,6 +1494,13 @@ func (handle *DirectoryHandler) UnpackImage(ctx context.Context, fullref string,
 		return nil, fmt.Errorf("resolving config: %w", err)
 	}
 
+	// SecureJoin does not accept a root with ".." components, which a relative
+	// destination may contain.
+	dest, err = filepath.Abs(dest)
+	if err != nil {
+		return nil, fmt.Errorf("resolving destination: %w", err)
+	}
+
 	// Iterate over the layers
 	for _, layer := range img.RootFS.DiffIDs {
 		// Get the digest
@@ -1521,12 +1529,17 @@ func (handle *DirectoryHandler) UnpackImage(ctx context.Context, fullref string,
 
 		for {
 			hdr, err := tr.Next()
-			if err != nil {
+			if err == io.EOF {
 				break
+			} else if err != nil {
+				return nil, fmt.Errorf("reading layer %s: %w", digest.Hex, err)
 			}
 
 			// Write the file to the destination
-			path := filepath.Join(dest, hdr.Name)
+			path, err := securejoin.SecureJoin(dest, hdr.Name)
+			if err != nil {
+				return nil, fmt.Errorf("resolving path of %q: %w", hdr.Name, err)
+			}
 
 			// If the file is a directory, create it
 			if hdr.Typeflag == tar.TypeDir {
