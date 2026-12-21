@@ -165,6 +165,9 @@ func (d *deployerKraftfileRepo) Deploy(ctx context.Context, opts *DeployOptions,
 		}
 
 		path = strings.SplitN(branchPath, branch+"/", 2)[1]
+	} else if _, urlBranch := ghrepo.SplitURLBranch(link); urlBranch != "" {
+		branch = urlBranch
+		log.G(ctx).Debugf("Using explicit branch from URL: %s", branch)
 	} else {
 		// No explicit branch in URL, use GitHub's default branch
 		token := ""

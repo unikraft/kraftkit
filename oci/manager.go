@@ -425,6 +425,10 @@ func (manager *OCIManager) Catalog(ctx context.Context, qopts ...packmanager.Que
 		return nil, nil
 	}
 
+	if len(query.Source()) > 0 {
+		return nil, nil
+	}
+
 	var qglob glob.Glob
 	var err error
 	packs := make(map[string]pack.Package)

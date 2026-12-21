@@ -19,6 +19,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"kraftkit.sh/config"
+	"kraftkit.sh/internal/ghrepo"
 	"kraftkit.sh/log"
 	"kraftkit.sh/pack"
 	"kraftkit.sh/packmanager"
@@ -330,10 +331,15 @@ func (m *ManifestManager) Catalog(ctx context.Context, qopts ...packmanager.Quer
 
 	log.G(ctx).WithFields(query.Fields()).Debug("querying manifest catalog")
 
-	if len(query.Source()) > 0 {
-		provider, err := NewProvider(ctx, query.Source(), mopts...)
+	source := query.Source()
+
+	if len(source) > 0 {
+		provider, err := NewProvider(ctx, source, mopts...)
 		if err != nil {
 			return nil, err
+		}
+		if provider == nil {
+			return nil, fmt.Errorf("could not determine provider for %q", source)
 		}
 
 		manifests, err = provider.Manifests()
@@ -404,11 +410,11 @@ func (m *ManifestManager) Catalog(ctx context.Context, qopts ...packmanager.Quer
 			}
 		}
 
-		if len(query.Source()) > 0 && manifest.Origin != query.Source() {
+		if base, _ := ghrepo.SplitURLBranch(source); len(source) > 0 && manifest.Origin != base {
 			continue
 		}
 
-		if len(name) > 0 && !g.Match(manifest.Name) {
+		if len(name) > 0 && name != source && !g.Match(manifest.Name) {
 			continue
 		}
 

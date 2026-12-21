@@ -17,6 +17,7 @@ import (
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	giturl "github.com/kubescape/go-git-url"
 
+	"kraftkit.sh/internal/ghrepo"
 	"kraftkit.sh/log"
 	"kraftkit.sh/pack"
 	"kraftkit.sh/unikraft"
@@ -33,6 +34,7 @@ type GitProvider struct {
 
 // NewGitProvider attempts to parse a provided path as a Git repository
 func NewGitProvider(ctx context.Context, path string, opts ...ManifestOption) (Provider, error) {
+	path, branch := ghrepo.SplitURLBranch(path)
 	isSSH := false
 	fullpath := path
 	if isSSHURL(path) {
@@ -42,13 +44,19 @@ func NewGitProvider(ctx context.Context, path string, opts ...ManifestOption) (P
 		// it does not contain the prefix, we should include it so it can be
 		// recognised internally by the module.
 		if strings.HasPrefix(path, "git@") {
-			fullpath = "ssh://" + path
+			fullpath = "ssh://" + strings.Replace(path, ":", "/", 1)
 		}
+	} else if !strings.Contains(path, "://") && (strings.HasPrefix(path, "github.com/") || strings.HasPrefix(path, "gitlab.com/")) {
+		fullpath = "https://" + path
 	}
 
 	gitURL, err := giturl.NewGitURL(fullpath) // initialize and parse the URL
 	if err != nil {
 		return nil, err
+	}
+
+	if branch == "" {
+		branch = gitURL.GetBranchName()
 	}
 
 	// Check if the remote URL is a Git repository
@@ -62,7 +70,7 @@ func NewGitProvider(ctx context.Context, path string, opts ...ManifestOption) (P
 		repo:   path,
 		remote: remote,
 		mopts:  NewManifestOptions(opts...),
-		branch: gitURL.GetBranchName(),
+		branch: branch,
 		ctx:    ctx,
 	}
 
@@ -118,7 +126,7 @@ func (gp *GitProvider) probeChannels() []ManifestChannel {
 				Resource: gp.repo,
 			}
 
-			if ref.Name().Short() == gp.mopts.defaultChannelName {
+			if ref.Name().Short() == gp.mopts.defaultChannelName || len(gp.branch) > 0 {
 				channel.Default = true
 			}
 

@@ -16,6 +16,7 @@ import (
 	"kraftkit.sh/cmdfactory"
 	"kraftkit.sh/config"
 	"kraftkit.sh/internal/cli/kraft/cloud/utils"
+	"kraftkit.sh/internal/ghrepo"
 	"kraftkit.sh/iostreams"
 	"kraftkit.sh/log"
 	"kraftkit.sh/machine/platform"
@@ -370,13 +371,25 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 		// Is this a list (space delimetered) of packages to pull?
 	} else if len(args) > 0 {
 		for _, arg := range args {
-			queries = append(queries, []packmanager.QueryOption{
+			qopts := []packmanager.QueryOption{
 				packmanager.WithRemote(opts.Update),
 				packmanager.WithName(arg),
 				packmanager.WithArchitecture(opts.Architecture),
 				packmanager.WithPlatform(opts.Platform),
 				packmanager.WithKConfig(opts.KConfig),
-			})
+			}
+			baseArg, _ := ghrepo.SplitURLBranch(arg)
+			if strings.HasPrefix(baseArg, "git://") ||
+				strings.HasPrefix(baseArg, "ssh://") ||
+				strings.HasPrefix(baseArg, "git@") ||
+				strings.HasPrefix(baseArg, "http://") ||
+				strings.HasPrefix(baseArg, "https://") ||
+				strings.HasPrefix(baseArg, "github.com/") ||
+				strings.HasPrefix(baseArg, "gitlab.com/") ||
+				strings.HasSuffix(baseArg, ".git") {
+				qopts = append(qopts, packmanager.WithSource(arg))
+			}
+			queries = append(queries, qopts)
 		}
 	}
 
