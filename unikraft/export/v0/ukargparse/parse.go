@@ -23,7 +23,7 @@ func Parse(args ...string) (Params, error) {
 		}
 
 		libAndName := strings.Split(nameAndValue[0], ".")
-		if len(libAndName) != 2 {
+		if len(libAndName) != 2 || libAndName[0] == "" || libAndName[1] == "" {
 			return nil, fmt.Errorf("expected param to be in the format 'libname.param=value' but got: '%s'", arg)
 		}
 
@@ -52,8 +52,12 @@ func (params Params) Strings() []string {
 // Contains checks whether the provided needle exists within the existing set of
 // Params.
 func (params Params) Contains(needle Param) bool {
+	if needle == nil {
+		return false
+	}
+
 	for _, param := range params {
-		if param.Name() == needle.Name() {
+		if param != nil && param.Name() == needle.Name() {
 			return true
 		}
 	}
