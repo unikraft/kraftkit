@@ -162,7 +162,9 @@ func (opts *RunOptions) Pre(cmd *cobra.Command, _ []string) error {
 	ctx := cmd.Context()
 
 	opts.platform = mplatform.PlatformUnknown
-	opts.Platform = cmd.Flag("plat").Value.String()
+	// Resolve aliases (e.g. kvm, firecracker) so that every later comparison
+	// uses the canonical platform name.
+	opts.Platform = mplatform.PlatformByName(cmd.Flag("plat").Value.String()).String()
 	opts.hostPlatform = mplatform.PlatformUnknown
 	opts.hostMode = mplatform.SystemUnknown
 	if cmd.Flag("rootfs-type").Changed && cmd.Flag("rootfs-type").Value.String() != "" {
@@ -228,6 +230,23 @@ func (opts *RunOptions) Pre(cmd *cobra.Command, _ []string) error {
 	}
 
 	return nil
+}
+
+// targetFilters returns the architecture and platform provided on the command
+// line in the form expected by target.Filter: "auto" does not filter and
+// platform aliases are resolved to their canonical names.
+func (opts *RunOptions) targetFilters() (string, string) {
+	arch := opts.Architecture
+	if arch == "auto" {
+		arch = ""
+	}
+
+	plat := mplatform.PlatformByName(opts.Platform).String()
+	if plat == "auto" {
+		plat = ""
+	}
+
+	return arch, plat
 }
 
 func (opts *RunOptions) detectAndSetHostPlatform(ctx context.Context) error {
