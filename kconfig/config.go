@@ -266,6 +266,31 @@ func isHex(value string) bool {
 	return true
 }
 
+// quoteValue returns value as a quoted Kconfig string. Kconfig treats a
+// backslash as an escape character, so both backslashes and double quotes
+// are escaped.
+func quoteValue(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	return `"` + value + `"`
+}
+
+// unquoteValue reverses quoteValue: it removes the surrounding quotes and
+// the backslash in front of each escaped character.
+func unquoteValue(value string) string {
+	value = value[1 : len(value)-1]
+
+	var ret strings.Builder
+	for i := 0; i < len(value); i++ {
+		if value[i] == '\\' && i+1 < len(value) {
+			i++
+		}
+		ret.WriteByte(value[i])
+	}
+
+	return ret.String()
+}
+
 // String returns the serialized string representing a .config file
 func (kvm KeyValueMap) String() string {
 	var ret strings.Builder
@@ -283,9 +308,7 @@ func (kvm KeyValueMap) String() string {
 			} else if isNumber(v.Value) || isHex(v.Value) {
 				ret.WriteString(v.Value)
 			} else {
-				ret.WriteString("\"")
-				ret.WriteString(strings.ReplaceAll(v.Value, "\"", "\\\""))
-				ret.WriteString("\"")
+				ret.WriteString(quoteValue(v.Value))
 			}
 		}
 		ret.WriteString("\n")
@@ -339,8 +362,8 @@ func NewKeyValue(line string) (string, *KeyValue) {
 
 	k := tokens[0]
 	v := strings.Join(tokens[1:], "=")
-	if strings.HasPrefix(v, "\"") && strings.HasSuffix(v, "\"") {
-		v = strings.TrimSuffix(v[1:], "\"")
+	if len(v) >= 2 && strings.HasPrefix(v, "\"") && strings.HasSuffix(v, "\"") {
+		v = unquoteValue(v)
 	}
 
 	return k, &KeyValue{

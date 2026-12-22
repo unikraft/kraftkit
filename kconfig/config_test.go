@@ -6,6 +6,7 @@
 package kconfig
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -291,6 +292,7 @@ func TestKeyValueMapString(t *testing.T) {
 		{name: "hex prefix only", value: "0x", want: "CONFIG_FOO=\"0x\"\n"},
 		{name: "invalid hex digits", value: "0xZZ", want: "CONFIG_FOO=\"0xZZ\"\n"},
 		{name: "hex without prefix", value: "ff", want: "CONFIG_FOO=\"ff\"\n"},
+		{name: "string with backslash", value: `C:\tmp`, want: "CONFIG_FOO=\"C:\\\\tmp\"\n"},
 	}
 
 	for _, tt := range tests {
@@ -301,6 +303,57 @@ func TestKeyValueMapString(t *testing.T) {
 
 			if got := kvm.String(); got != tt.want {
 				t.Errorf("String() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestKeyValueMapStringRoundTrip(t *testing.T) {
+	for _, value := range []string{"initrd", `say "hi"`, `C:\tmp`, `ends with \`, `\"`} {
+		t.Run(value, func(t *testing.T) {
+			kvm := KeyValueMap{}
+			kvm.Set("CONFIG_FOO", value)
+			written := kvm.String()
+
+			// Read the line back the way a .config file is read, then write
+			// it again. The value must not change on either step.
+			_, kv := NewKeyValue(strings.TrimSuffix(written, "\n"))
+			if kv == nil {
+				t.Fatalf("NewKeyValue(%q) returned nil", written)
+			}
+			if kv.Value != value {
+				t.Errorf("read back %q, want %q", kv.Value, value)
+			}
+
+			again := KeyValueMap{}
+			again.Set("CONFIG_FOO", kv.Value)
+			if got := again.String(); got != written {
+				t.Errorf("written again as %q, want %q", got, written)
+			}
+		})
+	}
+}
+
+func TestNewKeyValueQuoted(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want string
+	}{
+		{name: "backslash before other character", line: `CONFIG_FOO="C:\tmp"`, want: "C:tmp"},
+		{name: "empty string", line: `CONFIG_FOO=""`, want: ""},
+		{name: "lone quote", line: `CONFIG_FOO="`, want: `"`},
+		{name: "trailing backslash", line: `CONFIG_FOO="foo\"`, want: `foo\`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, kv := NewKeyValue(tt.line)
+			if kv == nil {
+				t.Fatalf("NewKeyValue(%q) returned nil", tt.line)
+			}
+			if kv.Value != tt.want {
+				t.Errorf("NewKeyValue(%q) = %q, want %q", tt.line, kv.Value, tt.want)
 			}
 		})
 	}
