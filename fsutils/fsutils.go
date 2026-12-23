@@ -252,6 +252,7 @@ func UnpackOCIImageToDirectory(ctx context.Context, source string) (string, File
 	if err != nil {
 		return "", nil, fmt.Errorf("could not load image: %w", err)
 	}
+	defer image.Cleanup()
 
 	// Create a temporary directory to unpack the image
 	targetDir, err := os.MkdirTemp(os.TempDir(), "kraftkit-oci-")

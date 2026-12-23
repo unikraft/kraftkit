@@ -113,6 +113,7 @@ func (c *createOptions) CreateFSFromOCIImage(ctx context.Context, writer *cpio.W
 	if err != nil {
 		return fmt.Errorf("could not load image: %w", err)
 	}
+	defer image.Cleanup()
 
 	if err := image.SquashedTree().Walk(func(path scfile.Path, f filenode.FileNode) error {
 		if f.Reference == nil {
