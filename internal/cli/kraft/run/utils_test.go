@@ -51,3 +51,82 @@ func TestParseNetworksMacAddress(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyIPFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		network   string
+		ip        string
+		expect    string
+		expectErr string
+	}{
+		{
+			name:    "no ip",
+			network: "kraft0",
+			expect:  "",
+		},
+		{
+			name:    "ip without mask",
+			network: "kraft0",
+			ip:      "172.45.0.10",
+			expect:  "172.45.0.10",
+		},
+		{
+			name:    "ip with mask",
+			network: "kraft0",
+			ip:      "172.45.0.10/24",
+			expect:  "172.45.0.10/24",
+		},
+		{
+			name:    "address already in network",
+			network: "kraft0:172.45.0.10/24",
+			expect:  "172.45.0.10/24",
+		},
+		{
+			name:      "ip and address in network",
+			network:   "kraft0:172.45.0.10/24",
+			ip:        "172.45.0.11",
+			expectErr: "cannot use --ip together with an address in --network",
+		},
+		{
+			name:      "invalid ip",
+			network:   "kraft0",
+			ip:        "not-an-ip",
+			expectErr: "could not parse IP address",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := machineapi.ParseNetwork(tc.network)
+			if err != nil {
+				t.Fatalf("ParseNetwork(%q): %v", tc.network, err)
+			}
+
+			err = applyIPFlag(parsed, tc.ip)
+			if tc.expectErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.expectErr) {
+					t.Fatalf("expected error containing %q, got: %v", tc.expectErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if parsed.CIDR != tc.expect {
+				t.Fatalf("expected CIDR %q, got %q", tc.expect, parsed.CIDR)
+			}
+		})
+	}
+}
+
+func TestParseNetworksInvalidIP(t *testing.T) {
+	opts := RunOptions{
+		IP:       "not-an-ip",
+		Networks: []string{"kraft0"},
+	}
+
+	err := opts.parseNetworks(context.Background(), &machineapi.Machine{})
+	if err == nil || !strings.Contains(err.Error(), "could not parse IP address") {
+		t.Fatalf("expected IP parse error, got: %v", err)
+	}
+}

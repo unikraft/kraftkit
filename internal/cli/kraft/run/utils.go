@@ -77,6 +77,10 @@ func (opts *RunOptions) parseNetworks(ctx context.Context, machine *machineapi.M
 			return err
 		}
 
+		if err := applyIPFlag(parsed, opts.IP); err != nil {
+			return err
+		}
+
 		networkServiceIterator, err := network.NewNetworkV1alpha1ServiceIterator(ctx)
 		if err != nil {
 			return err
@@ -163,6 +167,27 @@ func (opts *RunOptions) parseNetworks(ctx context.Context, machine *machineapi.M
 
 	// Set the interface on the machine.
 	machine.Spec.Networks = machineNetworks
+
+	return nil
+}
+
+// applyIPFlag sets the address given with --ip on the network parsed from
+// --network.  The netmask is added later from the network if it is missing.
+func applyIPFlag(parsed *machineapi.MachineNetwork, ip string) error {
+	if ip == "" {
+		return nil
+	}
+
+	if parsed.CIDR != "" {
+		return fmt.Errorf("cannot use --ip together with an address in --network=%s", parsed.String())
+	}
+
+	addr, _, _ := strings.Cut(ip, "/")
+	if net.ParseIP(addr) == nil {
+		return fmt.Errorf("could not parse IP address: %s", ip)
+	}
+
+	parsed.CIDR = ip
 
 	return nil
 }
