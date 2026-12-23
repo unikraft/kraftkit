@@ -26,6 +26,7 @@ import (
 	"kraftkit.sh/log"
 	"kraftkit.sh/schema"
 	"kraftkit.sh/unikraft"
+	"kraftkit.sh/unikraft/target"
 )
 
 // ErrNoKraftfile is thrown when a project is instantiated at a directory
@@ -141,19 +142,6 @@ func newLegacyProjectFromOptions(ctx context.Context, popts *ProjectOptions) (Ap
 		popts.kconfig.OverrideBy(library.KConfig())
 	}
 
-	// Post-process each target by parsing any available .config file
-	for _, target := range app.targets {
-		kvmap, err := kconfig.NewKeyValueMapFromFile(
-			filepath.Join(popts.workdir, target.ConfigFilename()),
-		)
-		if err != nil {
-			log.G(ctx).Tracef("skipping uninitialized target config file: %v", err)
-			continue
-		}
-
-		target.KConfig().OverrideBy(kvmap)
-	}
-
 	project, err := NewApplicationFromOptions(
 		WithName(projectName),
 		WithWorkingDir(popts.workdir),
@@ -181,6 +169,11 @@ func newLegacyProjectFromOptions(ctx context.Context, popts *ProjectOptions) (Ap
 		return nil, err
 	}
 
+	// Post-process each target by parsing any available .config file
+	for _, targ := range project.Targets() {
+		applyDotConfig(ctx, popts.workdir, project.KConfig(), targ)
+	}
+
 	if !popts.skipNormalization {
 		err = normalize(project.(*application))
 		if err != nil {
@@ -189,4 +182,26 @@ func newLegacyProjectFromOptions(ctx context.Context, popts *ProjectOptions) (Ap
 	}
 
 	return project, nil
+}
+
+// applyDotConfig merges the .config left behind by a previous build into the
+// target's KConfig.  Options set in the Kraftfile take precedence, so that
+// editing them takes effect on the next build.
+func applyDotConfig(ctx context.Context, workdir string, declared kconfig.KeyValueMap, targ target.Target) {
+	kvmap, err := kconfig.NewKeyValueMapFromFile(filepath.Join(workdir, targ.ConfigFilename()))
+	if err != nil {
+		log.G(ctx).Tracef("skipping uninitialized target config file: %v", err)
+		return
+	}
+
+	for key := range kvmap {
+		if kv, ok := declared[key]; ok {
+			kvmap[key] = kv
+		}
+		if kv, ok := targ.KConfig()[key]; ok {
+			kvmap[key] = kv
+		}
+	}
+
+	targ.KConfig().OverrideBy(kvmap)
 }

@@ -559,3 +559,81 @@ func mustProjectFromBytes(t *testing.T, workdir string, content string) Applicat
 
 	return project
 }
+
+func Test_NewProjectFromOptionsV07_KraftfileKConfigWinsOverDotConfig(t *testing.T) {
+	workdir := t.TempDir()
+
+	// A .config left behind by a previous build, with older values for the
+	// options below.
+	dotConfig := "CONFIG_APP_LEVEL=n\nCONFIG_TARGET_LEVEL=n\nCONFIG_ONLY_IN_DOTCONFIG=y\n"
+	if err := os.WriteFile(filepath.Join(workdir, ".config.demo_qemu-x86_64"), []byte(dotConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	project := mustProjectFromBytes(t, workdir, `
+spec: v0.7
+name: demo
+unikraft:
+  version: stable
+  kconfig:
+    CONFIG_APP_LEVEL: "y"
+targets:
+  - plat: qemu
+    arch: x86_64
+    kconfig:
+      CONFIG_TARGET_LEVEL: "y"
+`)
+
+	targets := project.Targets()
+	if len(targets) != 1 {
+		t.Fatalf("len(Targets()) = %d, want 1", len(targets))
+	}
+
+	for key, want := range map[string]string{
+		"CONFIG_APP_LEVEL":         "y",
+		"CONFIG_TARGET_LEVEL":      "y",
+		"CONFIG_ONLY_IN_DOTCONFIG": "y",
+	} {
+		got, ok := targets[0].KConfig().Get(key)
+		if !ok || got.Value != want {
+			t.Errorf("target KConfig %s = %v, want %q", key, got, want)
+		}
+	}
+}
+
+func Test_NewProjectFromOptionsV06_KraftfileKConfigWinsOverDotConfig(t *testing.T) {
+	workdir := t.TempDir()
+
+	dotConfig := "CONFIG_APP_LEVEL=n\nCONFIG_ONLY_IN_DOTCONFIG=y\n"
+	if err := os.WriteFile(filepath.Join(workdir, ".config.demo_qemu-x86_64"), []byte(dotConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	project := mustProjectFromBytes(t, workdir, `
+spec: v0.6
+name: demo
+unikraft:
+  version: stable
+  kconfig:
+    CONFIG_APP_LEVEL: "y"
+targets:
+  - name: demo
+    architecture: x86_64
+    platform: qemu
+`)
+
+	targets := project.Targets()
+	if len(targets) != 1 {
+		t.Fatalf("len(Targets()) = %d, want 1", len(targets))
+	}
+
+	for key, want := range map[string]string{
+		"CONFIG_APP_LEVEL":         "y",
+		"CONFIG_ONLY_IN_DOTCONFIG": "y",
+	} {
+		got, ok := targets[0].KConfig().Get(key)
+		if !ok || got.Value != want {
+			t.Errorf("target KConfig %s = %v, want %q", key, got, want)
+		}
+	}
+}

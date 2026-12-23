@@ -17,8 +17,6 @@ import (
 
 	kraftfilev07 "unikraft.com/x/kraftfile"
 
-	"kraftkit.sh/kconfig"
-	"kraftkit.sh/log"
 	"kraftkit.sh/unikraft"
 	"kraftkit.sh/unikraft/app/volume"
 	"kraftkit.sh/unikraft/core"
@@ -142,13 +140,7 @@ func newProjectFromOptionsV07(ctx context.Context, popts *ProjectOptions) (Appli
 	}
 
 	for _, targ := range project.Targets() {
-		kvmap, err := kconfig.NewKeyValueMapFromFile(filepath.Join(popts.workdir, targ.ConfigFilename()))
-		if err != nil {
-			log.G(ctx).Tracef("skipping uninitialized target config file: %v", err)
-			continue
-		}
-
-		targ.KConfig().OverrideBy(kvmap)
+		applyDotConfig(ctx, popts.workdir, project.KConfig(), targ)
 	}
 
 	return project, nil
