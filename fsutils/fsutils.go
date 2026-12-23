@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -72,8 +73,46 @@ func IsDirectory(path string) bool {
 	return fi.IsDir()
 }
 
+// looksLikeImage reports whether src could be a container image: a directory
+// with an OCI layout, or a tarball with an OCI layout or Docker manifest.
+func looksLikeImage(src string) bool {
+	fi, err := os.Stat(src)
+	if err != nil {
+		return false
+	}
+
+	if fi.IsDir() {
+		_, err := os.Stat(filepath.Join(src, "oci-layout"))
+		return err == nil
+	}
+
+	file, err := os.Open(src)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+
+	reader := tar.NewReader(file)
+	for {
+		header, err := reader.Next()
+		if err != nil {
+			return false
+		}
+
+		switch path.Clean(header.Name) {
+		case "oci-layout", "manifest.json":
+			return true
+		}
+	}
+}
+
 // IsOciArchive checks if the given path is an OCI archive.
 func IsOciArchive(path string) bool {
+	// stereoscope leaks a temporary copy of anything that is not an image.
+	if !looksLikeImage(path) {
+		return false
+	}
+
 	image, err := stereoscope.GetImage(context.TODO(), path)
 	if err != nil {
 		return false
@@ -252,6 +291,7 @@ func UnpackOCIImageToDirectory(ctx context.Context, source string) (string, File
 	if err != nil {
 		return "", nil, fmt.Errorf("could not load image: %w", err)
 	}
+	defer image.Cleanup()
 
 	// Create a temporary directory to unpack the image
 	targetDir, err := os.MkdirTemp(os.TempDir(), "kraftkit-oci-")
