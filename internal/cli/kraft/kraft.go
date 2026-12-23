@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MakeNowJust/heredoc"
+	"github.com/anchore/stereoscope"
 	"github.com/getsentry/sentry-go"
 	"github.com/rancher/wrangler/pkg/signals"
 	"github.com/sirupsen/logrus"
@@ -138,6 +139,9 @@ func Main(args []string) int {
 	cmd := NewCmd()
 	ctx := signals.SetupSignalContext()
 	copts := &cli.CliOptions{}
+
+	// Remove the stereoscope temporary directories on exit.
+	defer stereoscope.Cleanup()
 
 	// Start CPU profile when environmental variable is set.
 	if cpuProfile := os.Getenv("KRAFTKIT_CPU_PROFILE"); len(cpuProfile) > 0 {

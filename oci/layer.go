@@ -19,7 +19,7 @@ type Layer struct {
 }
 
 // NewLayerFromFile creates a new layer from a given blob
-func NewLayerFromFile(ctx context.Context, mediaType, src, dst string, opts ...LayerOption) (*Layer, error) {
+func NewLayerFromFile(ctx context.Context, mediaType, src, dst string, opts ...LayerOption) (_ *Layer, err error) {
 	if mediaType == "" {
 		mediaType = ocispec.MediaTypeImageLayer
 	}
@@ -30,10 +30,20 @@ func NewLayerFromFile(ctx context.Context, mediaType, src, dst string, opts ...L
 
 	switch mediaType {
 	case ocispec.MediaTypeImageLayer:
-		tmp, err := os.CreateTemp("", "kraftkit-ociblob*")
+		var tmp *os.File
+
+		tmp, err = os.CreateTemp("", "kraftkit-ociblob*")
 		if err != nil {
 			return nil, err
 		}
+
+		// Remove the temporary file if the layer is not made.
+		defer func() {
+			if err != nil {
+				_ = tmp.Close()
+				_ = os.Remove(tmp.Name())
+			}
+		}()
 
 		if err := archive.TarFileTo(ctx,
 			src, dst, tmp.Name(),
@@ -46,10 +56,6 @@ func NewLayerFromFile(ctx context.Context, mediaType, src, dst string, opts ...L
 		src = tmp.Name()
 
 		if err := tmp.Close(); err != nil {
-			if err = os.Remove(tmp.Name()); err != nil {
-				return nil, err
-			}
-
 			return nil, err
 		}
 
