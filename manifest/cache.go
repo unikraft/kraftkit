@@ -7,6 +7,7 @@ package manifest
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -112,6 +113,45 @@ func writeArchiveCacheETag(_ context.Context, manifest *Manifest, resource strin
 	}
 
 	return nil
+}
+
+// removeArchiveCache removes the cached archive of a manifest resource and its
+// ETag sidecar file. The cache path is built from the manifest's name, which can
+// come from a remote manifest, so anything outside of the cache directory is
+// left alone.
+func removeArchiveCache(ctx context.Context, manifest *Manifest, resource string) error {
+	if manifest.mopts == nil || manifest.mopts.cacheDir == "" {
+		return nil
+	}
+
+	cache := archiveCachePath(manifest, resource)
+
+	rel, err := filepath.Rel(manifest.mopts.cacheDir, cache)
+	if err != nil || !filepath.IsLocal(rel) {
+		log.G(ctx).
+			WithField("file", cache).
+			Warn("not deleting file outside of the cache directory")
+		return nil
+	}
+
+	var errs []error
+
+	for _, file := range []string{cache, cache + ".etag"} {
+		// A resource without a file name resolves to a directory.
+		if f, err := os.Lstat(file); err != nil || f.IsDir() {
+			continue
+		}
+
+		log.G(ctx).
+			WithField("file", file).
+			Debug("deleting")
+
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // setRequestAuth sets the Authorization header on r using the first matching
