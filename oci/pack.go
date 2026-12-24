@@ -856,8 +856,14 @@ func NewPackageFromOCIManifestDigest(ctx context.Context, handle handler.Handler
 
 	ocipack.kconfig = kconfig.KeyValueMap{}
 	for _, feature := range ocipack.manifest.config.OSFeatures {
-		_, kval := kconfig.NewKeyValue(feature)
-		ocipack.kconfig.Override(kval)
+		// Features are written with KeyValue.String(), which does not quote
+		// or escape the value, so split on the first "=" instead of parsing
+		// the feature as a .config line.
+		key, value, ok := strings.Cut(feature, "=")
+		if !ok {
+			continue
+		}
+		ocipack.kconfig.Override(&kconfig.KeyValue{Key: key, Value: value})
 	}
 
 	ocipack.command = ocipack.manifest.config.Config.Cmd
