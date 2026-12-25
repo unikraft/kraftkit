@@ -106,25 +106,25 @@ func TestParamStrMap(t *testing.T) {
 			name:    "nil input does not panic",
 			initial: nil,
 			wantVal: nil,
-			wantStr: "app.env[]",
+			wantStr: "app.env=[ ]",
 		},
 		{
 			name:    "wrong type input does not panic",
 			initial: "not-a-map",
 			wantVal: nil,
-			wantStr: "app.env[]",
+			wantStr: "app.env=[ ]",
 		},
 		{
 			name:    "single entry",
 			initial: map[string]string{"FOO": "bar"},
 			wantVal: map[string]string{"FOO": "bar"},
-			wantStr: "app.env[FOO=bar]",
+			wantStr: `app.env=[ "FOO=bar" ]`,
 		},
 		{
 			name:    "multiple entries sorted deterministically",
 			initial: map[string]string{"B": "2", "A": "1"},
 			wantVal: map[string]string{"B": "2", "A": "1"},
-			wantStr: "app.env[A=1B=2]",
+			wantStr: `app.env=[ "A=1" "B=2" ]`,
 		},
 	}
 
@@ -140,19 +140,21 @@ func TestParamStrMap(t *testing.T) {
 			if got := p.String(); got != tc.wantStr {
 				t.Fatalf("String() = %q, want %q", got, tc.wantStr)
 			}
+			if _, err := Parse(p.String()); err != nil {
+				t.Fatalf("Parse(%q) returned unexpected error: %v", p.String(), err)
+			}
 		})
 	}
 
-	p := ParamStrMap("app", "env", nil)
+	initial := map[string]string{"FOO": "bar"}
+	p := ParamStrMap("app", "env", initial)
 	p.Set("ignored")
-	if p.Value() != nil {
-		if m, ok := p.Value().(map[string]string); !ok || m != nil {
-			t.Fatalf("Set(string) should ignore invalid type, got %#v", p.Value())
-		}
+	if got := p.Value(); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("Set(string) should leave value unchanged, got %#v", got)
 	}
 	next := map[string]string{"K": "V"}
-	if got := p.WithValue(next).String(); got != "app.env[K=V]" {
-		t.Fatalf("WithValue(map) String() = %q, want %q", got, "app.env[K=V]")
+	if got := p.WithValue(next).String(); got != `app.env=[ "K=V" ]` {
+		t.Fatalf("WithValue(map) String() = %q, want %q", got, `app.env=[ "K=V" ]`)
 	}
 }
 
@@ -165,9 +167,11 @@ func TestParamStrSlice(t *testing.T) {
 		t.Fatalf("String() = %q, want %q", got, "env.vars=[ ]")
 	}
 
+	initial := []string{"FOO=1"}
+	p.Set(initial)
 	p.Set("ignored")
-	if got := p.String(); got != "env.vars=[ ]" {
-		t.Fatalf("Set(string) should ignore invalid type, got %q", got)
+	if got := p.Value(); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("Set(string) should leave value unchanged, got %#v", got)
 	}
 
 	vals := []string{"FOO=1", "BAR=2"}

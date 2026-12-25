@@ -52,12 +52,8 @@ func (params Params) Strings() []string {
 // Contains checks whether the provided needle exists within the existing set of
 // Params.
 func (params Params) Contains(needle Param) bool {
-	if needle == nil {
-		return false
-	}
-
 	for _, param := range params {
-		if param != nil && param.Name() == needle.Name() {
+		if param.Name() == needle.Name() {
 			return true
 		}
 	}

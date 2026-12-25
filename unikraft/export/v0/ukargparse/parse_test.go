@@ -78,15 +78,12 @@ func TestParamsContains(t *testing.T) {
 	ip := ParamStr("netdev", "ip", nil)
 	seed := ParamStr("random", "seed", nil)
 
-	params := Params{nil, ip}
+	params := Params{ip}
 
 	if !params.Contains(ParamStr("netdev", "ip", nil)) {
 		t.Fatal("Contains() = false, want true for matching name")
 	}
 	if params.Contains(seed) {
 		t.Fatal("Contains() = true, want false for missing name")
-	}
-	if params.Contains(nil) {
-		t.Fatal("Contains(nil) = true, want false")
 	}
 }

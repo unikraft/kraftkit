@@ -61,7 +61,7 @@ func (param *paramStrMap) String() string {
 	ret.WriteString(param.library)
 	ret.WriteString(".")
 	ret.WriteString(param.name)
-	ret.WriteString("[")
+	ret.WriteString("=[ ")
 
 	keys := make([]string, 0, len(param.values))
 	for k := range param.values {
@@ -70,9 +70,11 @@ func (param *paramStrMap) String() string {
 	sort.Strings(keys)
 
 	for _, k := range keys {
+		ret.WriteString("\"")
 		ret.WriteString(k)
 		ret.WriteString("=")
 		ret.WriteString(param.values[k])
+		ret.WriteString("\" ")
 	}
 
 	ret.WriteString("]")
