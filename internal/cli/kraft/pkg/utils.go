@@ -54,8 +54,10 @@ func (opts *PkgOptions) aggregateEnvs(penvs []string) []string {
 	}
 
 	// Add the project environment
-	if opts.Project != nil && opts.Project.Env() != nil {
-		envs = opts.Project.Env()
+	if opts.Project != nil {
+		for k, v := range opts.Project.Env() {
+			envs[k] = v
+		}
 	}
 
 	// Add the cli environment
