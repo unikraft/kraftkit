@@ -6,6 +6,7 @@ package ukargparse
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -15,13 +16,18 @@ type paramStrMap struct {
 	values  map[string]string
 }
 
-// ParamStr instantiates a new Param based on a string value.
+// ParamStrMap instantiates a new Param based on a map of strings.
 func ParamStrMap(lib string, name string, values any) Param {
-	return &paramStrMap{
+	param := &paramStrMap{
 		library: lib,
 		name:    name,
-		values:  values.(map[string]string),
 	}
+
+	if m, ok := values.(map[string]string); ok {
+		param.values = m
+	}
+
+	return param
 }
 
 // Name implements Param
@@ -55,12 +61,20 @@ func (param *paramStrMap) String() string {
 	ret.WriteString(param.library)
 	ret.WriteString(".")
 	ret.WriteString(param.name)
-	ret.WriteString("[")
+	ret.WriteString("=[ ")
 
-	for k, v := range param.values {
+	keys := make([]string, 0, len(param.values))
+	for k := range param.values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		ret.WriteString("\"")
 		ret.WriteString(k)
 		ret.WriteString("=")
-		ret.WriteString(v)
+		ret.WriteString(param.values[k])
+		ret.WriteString("\" ")
 	}
 
 	ret.WriteString("]")

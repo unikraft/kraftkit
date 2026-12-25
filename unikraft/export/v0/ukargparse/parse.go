@@ -23,7 +23,7 @@ func Parse(args ...string) (Params, error) {
 		}
 
 		libAndName := strings.Split(nameAndValue[0], ".")
-		if len(libAndName) != 2 {
+		if len(libAndName) != 2 || libAndName[0] == "" || libAndName[1] == "" {
 			return nil, fmt.Errorf("expected param to be in the format 'libname.param=value' but got: '%s'", arg)
 		}
 
