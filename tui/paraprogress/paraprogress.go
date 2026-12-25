@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,21 +24,21 @@ import (
 var tprog *tea.Program
 
 type ParaProgress struct {
-	processes     []*Process
-	quitting      bool
-	width         int
-	timerWidth    int
-	parallel      bool
-	ctx           context.Context
-	norender      bool
-	maxConcurrent int
-	curr          int
-	err           error
-	errChan       chan error
-	failFast      bool
-	nameWidth     int
-	timeout       time.Duration
-	oldOut        iostreams.FileWriter
+	processes  []*Process
+	quitting   bool
+	width      int
+	height     int
+	timerWidth int
+	parallel   bool
+	ctx        context.Context
+	norender   bool
+	curr       int
+	err        error
+	errChan    chan error
+	failFast   bool
+	nameWidth  int
+	timeout    time.Duration
+	oldOut     iostreams.FileWriter
 }
 
 func NewParaProgress(ctx context.Context, processes []*Process, opts ...ParaProgressOption) (*ParaProgress, error) {
@@ -138,9 +139,12 @@ func (pd *ParaProgress) Start() error {
 		teaOpts = append(teaOpts, tea.WithoutRenderer())
 	} else {
 		// Set this super early (even before bubbletea), as fast exiting processes
-		// may not have received the window size update and therefore pd.width is
-		// set to zero.
-		pd.width, pd.maxConcurrent, _ = term.GetSize(int(os.Stdout.Fd()))
+		// may not have received the window size update and therefore pd.width and
+		// pd.height are set to zero.
+		pd.width, pd.height, _ = term.GetSize(int(os.Stdout.Fd()))
+		for _, process := range pd.processes {
+			process.width = pd.width
+		}
 	}
 
 	// Query the terminal before the program reads it.
@@ -183,6 +187,9 @@ func (md *ParaProgress) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		md.width = msg.Width
+		md.height = msg.Height
 	// tea.KeyPressMsg is sent whenever there is a keyboard interrupt
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -256,5 +263,133 @@ func (md ParaProgress) View() tea.View {
 		content = append(content, tui.TextLightGray("ctrl+c to cancel"))
 	}
 
-	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left, content...))
+	rendered := lipgloss.JoinVertical(lipgloss.Left, content...)
+	if md.height <= 0 || lipgloss.Height(rendered) <= md.height {
+		return tea.NewView(rendered)
+	}
+
+	return tea.NewView(md.renderConstrained())
+}
+
+func (md ParaProgress) renderConstrained() string {
+	showFooter := !md.quitting && md.height > 1
+	budget := md.height
+	if showFooter {
+		budget--
+	}
+
+	var content []string
+
+	if len(md.processes) <= budget {
+		logBudgets := make([]int, len(md.processes))
+		extra := budget - len(md.processes)
+
+		// Prioritize log lines for failed processes, then running processes.
+		for _, status := range []ProcessStatus{StatusFailed, StatusRunning} {
+			for i, p := range md.processes {
+				if extra == 0 {
+					break
+				}
+				if p.Status != status {
+					continue
+				}
+				want := p.visibleLogCount()
+				if want == 0 {
+					continue
+				}
+				grant := min(want, extra)
+				logBudgets[i] = grant
+				extra -= grant
+			}
+		}
+
+		for i, p := range md.processes {
+			content = append(content, p.viewWithMaxLogs(logBudgets[i]))
+		}
+	} else if budget == 1 {
+		content = append(content, md.summaryLine(len(md.processes)))
+	} else {
+		selected := md.selectVisibleProcesses(budget - 1)
+		for _, idx := range selected {
+			content = append(content, md.processes[idx].viewWithMaxLogs(0))
+		}
+		content = append(content, md.summaryLine(len(md.processes)-len(selected)))
+	}
+
+	if showFooter {
+		content = append(content, tui.TextLightGray("ctrl+c to cancel"))
+	}
+
+	return lipgloss.JoinVertical(lipgloss.Left, content...)
+}
+
+func (md ParaProgress) selectVisibleProcesses(limit int) []int {
+	selected := make([]int, 0, limit)
+	add := func(i int) bool {
+		selected = append(selected, i)
+		return len(selected) == limit
+	}
+
+	// 1. Always show failed processes first.
+	for i, p := range md.processes {
+		if p.Status == StatusFailed && add(i) {
+			slices.Sort(selected)
+			return selected
+		}
+	}
+
+	// 2. Show currently running processes next.
+	for i, p := range md.processes {
+		if p.Status == StatusRunning && add(i) {
+			slices.Sort(selected)
+			return selected
+		}
+	}
+
+	// 3. Fill remaining space with the most recently completed processes.
+	for i := len(md.processes) - 1; i >= 0; i-- {
+		if md.processes[i].Status == StatusSuccess && add(i) {
+			slices.Sort(selected)
+			return selected
+		}
+	}
+
+	// 4. Finally fill with the next upcoming pending processes.
+	for i, p := range md.processes {
+		if p.Status == StatusPending && add(i) {
+			slices.Sort(selected)
+			return selected
+		}
+	}
+
+	slices.Sort(selected)
+	return selected
+}
+
+func (md ParaProgress) summaryLine(hidden int) string {
+	completed := 0
+	failed := 0
+	for _, p := range md.processes {
+		switch p.Status {
+		case StatusSuccess:
+			completed++
+		case StatusFailed:
+			failed++
+		}
+	}
+
+	total := len(md.processes)
+	var text string
+	switch {
+	case hidden == total && failed > 0:
+		text = fmt.Sprintf("... %d/%d completed, %d failed", completed, total, failed)
+	case hidden == total:
+		text = fmt.Sprintf("... %d/%d completed", completed, total)
+	case failed > 0:
+		text = fmt.Sprintf("... %d more (%d/%d completed, %d failed)", hidden, completed, total, failed)
+	default:
+		text = fmt.Sprintf("... %d more (%d/%d completed)", hidden, completed, total)
+	}
+
+	return tui.TextLightGray(text)
 }
