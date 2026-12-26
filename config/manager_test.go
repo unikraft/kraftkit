@@ -222,3 +222,25 @@ func TestConfigManagerSet_MapField(t *testing.T) {
 		}
 	})
 }
+
+func TestFetchConfigDirFromArgsMissingValue(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "Flag is last argument", args: []string{"--config-dir"}, want: ""},
+		{name: "Flag is last after other arguments", args: []string{"build", "--config-dir"}, want: ""},
+		{name: "Flag is followed by another flag", args: []string{"--config-dir", "--log-level"}, want: ""},
+		{name: "Flag with separate value", args: []string{"--config-dir", "/tmp/kraftkit"}, want: "/tmp/kraftkit"},
+		{name: "Flag with equals value", args: []string{"--config-dir=/tmp/kraftkit"}, want: "/tmp/kraftkit"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FetchConfigDirFromArgs(tt.args); got != tt.want {
+				t.Errorf("FetchConfigDirFromArgs(%q): expected %q, got %q", tt.args, tt.want, got)
+			}
+		})
+	}
+}

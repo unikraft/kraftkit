@@ -458,7 +458,7 @@ func FetchConfigDirFromArgs(args []string) (path string) {
 				path = split[1]
 			}
 		} else {
-			if !strings.HasPrefix(args[idx+1], "-") {
+			if idx+1 < len(args) && !strings.HasPrefix(args[idx+1], "-") {
 				path = args[idx+1]
 			}
 		}
