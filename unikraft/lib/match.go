@@ -118,62 +118,79 @@ func MatchAddition(line string) (match bool, composite, flag, condition string, 
 // non-nil if a KConfig boolean "switch" can be used to enable the detected
 // library.
 func MatchRegistrationLine(line string) (match bool, plat *string, libname string, condition *string) {
-	line = strings.TrimSpace(line)
+	// Discard any trailing comment
+	line, _, _ = strings.Cut(line, "#")
+
+	// If the `Makefile.uk` file is corrupt and the `$(eval $(call ` is not
+	// closed, do not match
+	line, closed := strings.CutSuffix(strings.TrimSpace(line), "))")
+	if !closed {
+		return false, nil, "", nil
+	}
 
 	// Match `$(eval $(call addlib,`
-	if strings.HasPrefix(line, EvalCallAddLib) {
-		line = strings.TrimPrefix(line, EvalCallAddLib)
-		libname = line[0 : len(line)-2]
-		match = true
+	if args, ok := strings.CutPrefix(line, EvalCallAddLib); ok {
+		libname = args
 
 		// Match `$(eval $(call addlib_s,`
-	} else if strings.HasPrefix(line, EvalCallAddLibSwitch) {
-		line = strings.TrimPrefix(line, EvalCallAddLibSwitch)
-		split := strings.Split(line, ",")
+	} else if args, ok := strings.CutPrefix(line, EvalCallAddLibSwitch); ok {
+		split := strings.Split(args, ",")
 
 		// If the `Makefile.uk` file is corrupt, do not match
 		if len(split) != 2 {
-			match = false
-			return
+			return false, nil, "", nil
 		}
 
-		match = true
 		libname = split[0]
-		s := split[1][2 : len(split[1])-3]
-		condition = &s
+		if condition = parseSwitch(split[1]); condition == nil {
+			return false, nil, "", nil
+		}
 
 		// Match `$(eval $(call addplatlib,`
-	} else if strings.HasPrefix(line, EvalCallAddPlatLib) {
-		line = strings.TrimPrefix(line, EvalCallAddPlatLib)
-		split := strings.Split(line, ",")
+	} else if args, ok := strings.CutPrefix(line, EvalCallAddPlatLib); ok {
+		split := strings.Split(args, ",")
 
 		// If the `Makefile.uk` file is corrupt, do not match
 		if len(split) != 2 {
-			match = false
-			return
+			return false, nil, "", nil
 		}
 
-		match = true
 		plat = &split[0]
-		libname = split[1][0 : len(split[1])-2]
+		libname = split[1]
 
 		// Match `$(eval $(call addplatlib_s,`
-	} else if strings.HasPrefix(line, EvalCallAddPlatLibSwitch) {
-		line = strings.TrimPrefix(line, EvalCallAddPlatLibSwitch)
-		split := strings.Split(line, ",")
+	} else if args, ok := strings.CutPrefix(line, EvalCallAddPlatLibSwitch); ok {
+		split := strings.Split(args, ",")
 
 		// If the `Makefile.uk` file is corrupt, do not match
 		if len(split) != 3 {
-			match = false
-			return
+			return false, nil, "", nil
 		}
 
-		match = true
 		plat = &split[0]
-		libname = split[1][0:len(split[1])]
-		split[2] = split[2][2 : len(split[2])-3]
-		condition = &split[2]
+		libname = split[1]
+		if condition = parseSwitch(split[2]); condition == nil {
+			return false, nil, "", nil
+		}
 	}
 
-	return
+	// A registration without a library name is corrupt, do not match
+	if libname == "" {
+		return false, nil, "", nil
+	}
+
+	return true, plat, libname, condition
+}
+
+// parseSwitch returns the name of the variable referenced by a registration's
+// switch, e.g. `CONFIG_LIBFOO` for `$(CONFIG_LIBFOO)`, or nil if the switch is
+// not a complete variable reference.
+func parseSwitch(s string) *string {
+	name, opened := strings.CutPrefix(strings.TrimSpace(s), "$(")
+	name, closed := strings.CutSuffix(name, ")")
+	if !opened || !closed || name == "" {
+		return nil
+	}
+
+	return &name
 }
