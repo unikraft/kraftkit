@@ -209,6 +209,18 @@ func (opts *PsOptions) PsTable(ctx context.Context) ([]PsEntry, error) {
 }
 
 func (opts *PsOptions) PrintPsTable(ctx context.Context, items []PsEntry) error {
+	// Print one bare ID per line, without a header or colors, such that the
+	// output can be passed on to other commands.
+	if opts.Quiet {
+		for _, item := range items {
+			if _, err := fmt.Fprintln(iostreams.G(ctx).Out, item.ID); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
 	err := iostreams.G(ctx).StartPager()
 	if err != nil {
 		log.G(ctx).Errorf("error starting pager: %v", err)
