@@ -336,7 +336,10 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 	// app.template = merge.Template()
 
 	libs, err := merge.Libraries(ctx)
-	if err != nil {
+	if err == nil {
+		if app.libraries == nil {
+			app.libraries = map[string]*lib.LibraryConfig{}
+		}
 		for id, lib := range libs {
 			app.libraries[id] = lib
 		}
@@ -351,6 +354,10 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 		}
 	}
 
+	if app.extensions == nil {
+		app.extensions = component.Extensions{}
+	}
+
 	for id, ext := range merge.Extensions() {
 		app.extensions[id] = ext
 	}
@@ -363,6 +370,10 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 
 	// Need to first merge the app configuration over the template
 	uk := merge.Unikraft(ctx)
+	if uk == nil {
+		return app, nil
+	}
+
 	if app.unikraft != nil {
 		uk.KConfig().OverrideBy(app.unikraft.KConfig())
 		app.unikraft.KConfig().OverrideBy(uk.KConfig())
