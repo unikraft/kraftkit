@@ -279,6 +279,10 @@ func (ocipack *ociPackage) build(ctx context.Context) (*ociPackage, error) {
 		log.G(ctx).WithField(k, v).Debug("env")
 	}
 
+	// Manifests which are replaced by the new one.  These are deleted last, since
+	// the new manifest can re-use their layers.
+	var replaced []digest.Digest
+
 	switch ocipack.popts.MergeStrategy() {
 	case packmanager.StrategyMerge, packmanager.StrategyAbort:
 		ocipack.index, err = NewIndexFromRef(ctx, ocipack.handle, ocipack.ref.Name())
@@ -292,6 +296,12 @@ func (ocipack *ociPackage) build(ctx context.Context) (*ociPackage, error) {
 		}
 
 	case packmanager.StrategyOverwrite:
+		if existing, _, err := ocipack.handle.ResolveIndex(ctx, ocipack.ref.Name()); err == nil {
+			for _, manifest := range existing.Manifests {
+				replaced = append(replaced, manifest.Digest)
+			}
+		}
+
 		if err := ocipack.handle.DeleteIndex(ctx, ocipack.ref.Name(), false); err != nil {
 			return nil, fmt.Errorf("could not remove existing index: %w", err)
 		}
@@ -354,9 +364,7 @@ func (ocipack *ociPackage) build(ctx context.Context) (*ociPackage, error) {
 				// A manifest with the same configuration has been detected, in
 				// both cases,
 				case packmanager.StrategyOverwrite, packmanager.StrategyMerge:
-					if err := ocipack.handle.DeleteManifest(ctx, ocipack.ref.Name(), existingManifest.desc.Digest); err != nil {
-						return nil, fmt.Errorf("could not overwrite existing manifest: %w", err)
-					}
+					replaced = append(replaced, existingManifest.desc.Digest)
 				}
 			} else {
 				manifests = append(manifests, existingManifest)
@@ -429,6 +437,22 @@ func (ocipack *ociPackage) build(ctx context.Context) (*ociPackage, error) {
 
 	if _, err = ocipack.index.Save(ctx, ocipack.ref.String(), nil); err != nil {
 		return nil, fmt.Errorf("could not save index: %w", err)
+	}
+
+	for _, dgst := range replaced {
+		// Packaging the same content again can result in the same manifest.
+		if slices.ContainsFunc(ocipack.index.manifests, func(manifest *Manifest) bool {
+			return manifest.desc.Digest == dgst
+		}) {
+			continue
+		}
+
+		if err := ocipack.handle.DeleteManifest(ctx, ocipack.ref.Name(), dgst); err != nil {
+			log.G(ctx).
+				WithField("digest", dgst.String()).
+				WithError(err).
+				Warn("could not delete replaced manifest")
+		}
 	}
 
 	return ocipack, nil
@@ -1150,6 +1174,21 @@ func (ocipack *ociPackage) Pull(ctx context.Context, opts ...pack.PullOption) er
 		return fmt.Errorf("could not access remote image (manifest) or index: %w", err)
 	}
 
+	// Use the manifest of this package if it is stored now.  Others can have the
+	// same platform, e.g. an application which was packaged with this runtime.
+	if info, _ := ocipack.handle.DigestInfo(ctx, ocipack.manifest.desc.Digest); info != nil {
+		ocipack.manifest, err = NewManifestFromDigest(ctx, ocipack.handle, ocipack.manifest.desc.Digest)
+		if err != nil {
+			return fmt.Errorf("could not rehydrate manifest: %w", err)
+		}
+
+		if len(popts.Workdir()) > 0 {
+			return ocipack.Unpack(ctx, popts.Workdir())
+		}
+
+		return nil
+	}
+
 	// Calculate the platform checksum for the existing manifest, and compare
 	// against the manifests which are now available in the index.
 	existingChecksum, err := ociutils.PlatformChecksum(ocipack.imageRef(), ocipack.manifest.desc.Platform)
@@ -1193,6 +1232,13 @@ func (ocipack *ociPackage) Pull(ctx context.Context, opts ...pack.PullOption) er
 func (ocipack *ociPackage) PulledAt(ctx context.Context) (bool, time.Time, error) {
 	if len(ocipack.manifest.manifest.Layers) == 0 {
 		return false, time.Time{}, nil
+	}
+
+	// The layers can still be stored because another package uses them.
+	if desc := ocipack.manifest.desc; desc != nil {
+		if info, _ := ocipack.handle.DigestInfo(ctx, desc.Digest); info == nil {
+			return false, time.Time{}, nil
+		}
 	}
 
 	earliest := time.Now()

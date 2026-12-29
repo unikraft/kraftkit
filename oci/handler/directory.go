@@ -1043,14 +1043,16 @@ func (handle *DirectoryHandler) ListManifests(ctx context.Context) (map[string]*
 			return nil
 		}
 
-		// Read the manifest
-		rawManifest, err := os.ReadFile(path)
+		// Read the manifest.  Decode it as a stream, since this stops at the first
+		// bytes of a layer instead of reading all of it.
+		blob, err := os.Open(path)
 		if err != nil {
 			return nil
 		}
+		defer blob.Close()
 
 		manifest := ocispec.Manifest{}
-		if err = json.Unmarshal(rawManifest, &manifest); err != nil {
+		if err = json.NewDecoder(blob).Decode(&manifest); err != nil {
 			return nil
 		}
 
@@ -1119,7 +1121,149 @@ func removeEmptyDirs(dir, root string) error {
 	return nil
 }
 
+// indexPath returns the path of the symbolic link which represents the tag.
+func (handle *DirectoryHandler) indexPath(fullref string) string {
+	return filepath.Join(
+		handle.path,
+		DirectoryHandlerIndexesDir,
+		strings.ReplaceAll(fullref, ":", string(filepath.Separator)),
+	)
+}
+
+// listedByOthers returns whether the index of any other tag lists the manifest.
+func (handle *DirectoryHandler) listedByOthers(ctx context.Context, fullref string, dgst digest.Digest) (bool, error) {
+	indexes, err := handle.ListIndexes(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	for ref, index := range indexes {
+		// Compare paths, since the listed references have lost the colon in front
+		// of a registry's port.
+		if handle.indexPath(ref) == handle.indexPath(fullref) {
+			continue
+		}
+
+		for _, manifest := range index.Manifests {
+			if manifest.Digest == dgst {
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
+}
+
+// removeIndex removes the tag and, unless another tag points to it too, the
+// index itself.
+func (handle *DirectoryHandler) removeIndex(fullref string) error {
+	indexPath := handle.indexPath(fullref)
+
+	blobPath, err := filepath.EvalSymlinks(indexPath)
+	if err != nil {
+		return err
+	}
+
+	shared := false
+	if err := filepath.WalkDir(filepath.Join(handle.path, DirectoryHandlerIndexesDir), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() || path == indexPath {
+			return nil
+		}
+
+		if other, err := filepath.EvalSymlinks(path); err == nil && other == blobPath {
+			shared = true
+			return filepath.SkipAll
+		}
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if !shared {
+		if err := os.RemoveAll(blobPath); err != nil {
+			return err
+		}
+	}
+
+	return os.RemoveAll(indexPath)
+}
+
+// removeFromIndex updates the index such that it does not list the manifest.
+// If there are no more manifests in the index, the index is removed.
+func (handle *DirectoryHandler) removeFromIndex(ctx context.Context, fullref string, dgst digest.Digest) error {
+	index, _, err := handle.ResolveIndex(ctx, fullref)
+	if err != nil {
+		return fmt.Errorf("could not resolve index from manifest: %w", err)
+	}
+
+	var manifests []ocispec.Descriptor
+
+	for _, m := range index.Manifests {
+		if m.Digest.String() == dgst.String() {
+			continue
+		}
+
+		manifests = append(manifests, m)
+	}
+
+	// The manifest was already replaced in the index.
+	if len(manifests) > 0 && len(manifests) == len(index.Manifests) {
+		return nil
+	}
+
+	if err := handle.removeIndex(fullref); err != nil {
+		return fmt.Errorf("could not delete index '%s': %w", fullref, err)
+	}
+
+	if len(manifests) == 0 {
+		return nil
+	}
+
+	index.Manifests = manifests
+
+	indexJson, err := json.MarshalIndent(index, "", "  ")
+	if err != nil {
+		return fmt.Errorf("could not marshal new index: %w", err)
+	}
+	indexJson = append(indexJson, '\n')
+
+	if err := handle.SaveDescriptor(ctx,
+		fullref,
+		ocispec.Descriptor{
+			MediaType: ocispec.MediaTypeImageIndex,
+			Digest:    digest.FromBytes(indexJson),
+			Size:      int64(len(indexJson)),
+		},
+		bytes.NewReader(indexJson),
+		nil,
+	); err != nil {
+		return fmt.Errorf("could not save new index: %w", err)
+	}
+
+	return nil
+}
+
 func (handle *DirectoryHandler) DeleteManifest(ctx context.Context, fullref string, dgst digest.Digest) error {
+	listed, err := handle.listedByOthers(ctx, fullref, dgst)
+	if err != nil {
+		return fmt.Errorf("could not list indexes: %w", err)
+	}
+
+	// Another tag points to the same manifest, so only remove it from this one.
+	if listed {
+		return handle.removeFromIndex(ctx, fullref, dgst)
+	}
+
+	used, err := blobsUsedByOthers(ctx, handle, dgst)
+	if err != nil {
+		return fmt.Errorf("could not list blobs in use: %w", err)
+	}
+
 	manifestPath := filepath.Join(
 		handle.path,
 		DirectoryHandlerDigestsDir,
@@ -1164,6 +1308,10 @@ func (handle *DirectoryHandler) DeleteManifest(ctx context.Context, fullref stri
 	}
 
 	for _, layer := range manifest.Layers {
+		if _, ok := used[layer.Digest]; ok {
+			continue
+		}
+
 		layerPath := filepath.Join(
 			handle.path,
 			DirectoryHandlerDigestsDir,
@@ -1187,85 +1335,17 @@ func (handle *DirectoryHandler) DeleteManifest(ctx context.Context, fullref stri
 		manifest.Config.Digest.Hex(),
 	)
 
-	log.G(ctx).
-		WithField("digest", manifest.Config.Digest.String()).
-		Trace("deleting config")
+	if _, ok := used[manifest.Config.Digest]; !ok {
+		log.G(ctx).
+			WithField("digest", manifest.Config.Digest.String()).
+			Trace("deleting config")
 
-	if err := os.RemoveAll(configPath); err != nil {
-		return fmt.Errorf("could not delete config digest from manifest '%s': %w", dgst.String(), err)
-	}
-
-	// Update the index manifest such that the specific manifests do not exit.  If
-	// there are no more manifests in the index, also remove the index.
-	index, _, err := handle.ResolveIndex(ctx, fullref)
-	if err != nil {
-		return fmt.Errorf("could not resolve index from manifest: %w", err)
-	}
-
-	var manifests []ocispec.Descriptor
-
-	for _, m := range index.Manifests {
-		if m.Digest.String() == dgst.String() {
-			continue
-		}
-
-		manifests = append(manifests, m)
-	}
-
-	indexPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerIndexesDir,
-		strings.ReplaceAll(fullref, ":", string(filepath.Separator)),
-	)
-
-	if len(manifests) == 0 {
-		indexFi, err := os.Stat(indexPath)
-		if err != nil {
-			return fmt.Errorf("could not stat index: %w", err)
-		}
-
-		if indexFi.Mode()&fs.ModeSymlink == 0 {
-			indexDigest, err := filepath.EvalSymlinks(indexPath)
-			if err != nil {
-				return err
-			}
-
-			if err := os.RemoveAll(indexDigest); err != nil {
-				return err
-			}
-		}
-
-		if err := os.RemoveAll(indexPath); err != nil {
-			return fmt.Errorf("could not delete index '%s': %w", fullref, err)
-		}
-	} else {
-		index.Manifests = manifests
-
-		indexJson, err := json.MarshalIndent(index, "", "  ")
-		if err != nil {
-			return fmt.Errorf("could not marshal new index: %w", err)
-		}
-		indexJson = append(indexJson, '\n')
-
-		indexFile, err := os.OpenFile(indexPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o664)
-		if err != nil {
-			return fmt.Errorf("could not open index file: %w", err)
-		}
-
-		defer indexFile.Close()
-
-		if _, err := indexFile.Write(indexJson); err != nil {
-			if err2 := indexFile.Close(); err2 != nil {
-				return fmt.Errorf("%w: could not close index writer: %w", err, err2)
-			}
-			if err2 := os.RemoveAll(indexPath); err2 != nil {
-				return fmt.Errorf("%w: could not remove index: %w", err, err2)
-			}
-			return fmt.Errorf("could not write index file: %w", err)
+		if err := os.RemoveAll(configPath); err != nil {
+			return fmt.Errorf("could not delete config digest from manifest '%s': %w", dgst.String(), err)
 		}
 	}
 
-	return nil
+	return handle.removeFromIndex(ctx, fullref, dgst)
 }
 
 // ResolveIndex implements IndexResolver.
@@ -1401,15 +1481,10 @@ func (handle *DirectoryHandler) ListIndexes(ctx context.Context) (map[string]*oc
 }
 
 func (handle *DirectoryHandler) DeleteIndex(ctx context.Context, fullref string, deps bool) error {
-	indexPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerIndexesDir,
-		strings.ReplaceAll(fullref, ":", string(filepath.Separator)),
-	)
+	indexPath := handle.indexPath(fullref)
 
 	// Check whether the index exists
-	indexFi, err := os.Stat(indexPath)
-	if err != nil {
+	if _, err := os.Stat(indexPath); err != nil {
 		return nil
 	}
 
@@ -1443,18 +1518,7 @@ func (handle *DirectoryHandler) DeleteIndex(ctx context.Context, fullref string,
 	// DirectoryHandlerIndexesDir.
 
 	if _, err := os.Stat(indexPath); err == nil {
-		if indexFi.Mode()&fs.ModeSymlink == 0 {
-			indexDigest, err := filepath.EvalSymlinks(indexPath)
-			if err != nil {
-				return err
-			}
-
-			if err := os.RemoveAll(indexDigest); err != nil {
-				return err
-			}
-		}
-
-		return os.RemoveAll(indexPath)
+		return handle.removeIndex(fullref)
 	}
 
 	return nil
