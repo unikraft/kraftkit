@@ -183,14 +183,17 @@ func MatchRegistrationLine(line string) (match bool, plat *string, libname strin
 }
 
 // parseSwitch returns the name of the variable referenced by a registration's
-// switch, e.g. `CONFIG_LIBFOO` for `$(CONFIG_LIBFOO)`, or nil if the switch is
-// not a complete variable reference.
+// switch, e.g. `CONFIG_LIBFOO` for `$(CONFIG_LIBFOO)` or `${CONFIG_LIBFOO}`, or
+// nil if the switch is not a complete variable reference.
 func parseSwitch(s string) *string {
-	name, opened := strings.CutPrefix(strings.TrimSpace(s), "$(")
-	name, closed := strings.CutSuffix(name, ")")
-	if !opened || !closed || name == "" {
-		return nil
+	s = strings.TrimSpace(s)
+	for _, delim := range [][2]string{{"$(", ")"}, {"${", "}"}} {
+		name, opened := strings.CutPrefix(s, delim[0])
+		name, closed := strings.CutSuffix(name, delim[1])
+		if opened && closed && name != "" {
+			return &name
+		}
 	}
 
-	return &name
+	return nil
 }

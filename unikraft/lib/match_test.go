@@ -76,6 +76,21 @@ func TestMatchRegistrationLineMalformed(t *testing.T) {
 			libname:   "libfoo",
 			condition: ptr("CONFIG_LIBFOO"),
 		},
+		{
+			name:      "addlib_s curly brace condition",
+			line:      "$(eval $(call addlib_s,libfoo,${CONFIG_LIBFOO}))",
+			match:     true,
+			libname:   "libfoo",
+			condition: ptr("CONFIG_LIBFOO"),
+		},
+		{
+			name:      "addplatlib_s curly brace condition",
+			line:      "$(eval $(call addplatlib_s,kvm,libfoo,${CONFIG_LIBFOO}))",
+			match:     true,
+			plat:      ptr("kvm"),
+			libname:   "libfoo",
+			condition: ptr("CONFIG_LIBFOO"),
+		},
 	}
 
 	equal := func(a, b *string) bool {
