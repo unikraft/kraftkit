@@ -337,8 +337,28 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 
 	libs, err := merge.Libraries(ctx)
 	if err != nil {
-		for id, lib := range libs {
-			app.libraries[id] = lib
+		return nil, fmt.Errorf("getting the libraries of template %q: %w", merge.Name(), err)
+	}
+	if len(libs) > 0 {
+		if app.libraries == nil {
+			app.libraries = map[string]*lib.LibraryConfig{}
+		}
+		for id, library := range libs {
+			if _, exists := app.libraries[id]; exists || library.IsInternal() {
+				continue
+			}
+
+			// Remote libraries are pulled into the application's workdir.
+			if library.Path() != library.Source() {
+				path, err := unikraft.PlaceComponent(app.workingDir, library.Type(), library.Name())
+				if err != nil {
+					return nil, err
+				}
+				local := *library
+				local.SetPath(path)
+				library = &local
+			}
+			app.libraries[id] = library
 		}
 	}
 
@@ -349,6 +369,10 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 		for _, t := range merge.Targets() {
 			app.targets = append(app.targets, t.(*target.TargetConfig))
 		}
+	}
+
+	if app.extensions == nil {
+		app.extensions = component.Extensions{}
 	}
 
 	for id, ext := range merge.Extensions() {
@@ -363,6 +387,10 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 
 	// Need to first merge the app configuration over the template
 	uk := merge.Unikraft(ctx)
+	if uk == nil {
+		return app, nil
+	}
+
 	if app.unikraft != nil {
 		uk.KConfig().OverrideBy(app.unikraft.KConfig())
 		app.unikraft.KConfig().OverrideBy(uk.KConfig())
@@ -799,6 +827,10 @@ func (app *application) Unset(ctx context.Context, tc target.Target, extra kconf
 // Build offers an invocation of the Unikraft build system with the contextual
 // information of the applications
 func (app *application) Build(ctx context.Context, tc target.Target, opts ...BuildOption) error {
+	if app.unikraft == nil {
+		return fmt.Errorf("application has no unikraft configuration")
+	}
+
 	bopts := &BuildOptions{}
 	for _, o := range opts {
 		err := o(bopts)

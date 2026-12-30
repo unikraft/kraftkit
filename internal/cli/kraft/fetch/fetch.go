@@ -127,15 +127,17 @@ func (opts *FetchOptions) Pre(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func (opts *FetchOptions) pull(ctx context.Context, project app.Application, workdir string, norender bool, nameWidth int) error {
-	var missingPacks []pack.Package
-	var processes []*paraprogress.Process
-	var searches []*processtree.ProcessTreeItem
-	parallel := !config.G[config.KraftKit](ctx).NoParallel
-	auths := config.G[config.KraftKit](ctx).Auth
+func (opts *FetchOptions) mergeTemplate(ctx context.Context, norender bool) error {
 	template := opts.project.Template()
+	if template == nil {
+		return nil
+	}
 
-	if _, err := opts.project.Components(ctx); err != nil && template != nil && template.Name() != "" {
+	if stat, err := os.Stat(template.Path()); err != nil || !stat.IsDir() {
+		if opts.NoPull {
+			return fmt.Errorf("template directory %q is missing and pulling is disabled", template.Path())
+		}
+		parallel := !config.G[config.KraftKit](ctx).NoParallel
 		var packages []pack.Package
 		var pullPack pack.Package
 
@@ -146,8 +148,9 @@ func (opts *FetchOptions) pull(ctx context.Context, project app.Application, wor
 			func(ctx context.Context) error {
 				packages, err = packmanager.G(ctx).Catalog(ctx,
 					packmanager.WithName(template.Name()),
-					packmanager.WithTypes(unikraft.ComponentTypeApp),
+					packmanager.WithTypes(template.Type()),
 					packmanager.WithVersion(template.Version()),
+					packmanager.WithSource(template.Source()),
 					packmanager.WithRemote(opts.NoCache),
 					packmanager.WithAuthConfig(config.G[config.KraftKit](ctx).Auth),
 				)
@@ -213,22 +216,19 @@ func (opts *FetchOptions) pull(ctx context.Context, project app.Application, wor
 				return pullPack.Pull(
 					ctx,
 					pack.WithPullProgressFunc(w),
-					pack.WithPullWorkdir(workdir),
+					pack.WithPullWorkdir(opts.project.WorkingDir()),
 					// pack.WithPullChecksum(!opts.NoChecksum),
 					pack.WithPullCache(!opts.NoCache),
 				)
 			},
 		)
 
-		processes = append(processes, proc)
-
 		paramodel, err := paraprogress.NewParaProgress(
 			ctx,
-			processes,
+			[]*paraprogress.Process{proc},
 			paraprogress.IsParallel(parallel),
 			paraprogress.WithRenderer(norender),
 			paraprogress.WithFailFast(true),
-			paraprogress.WithNameWidth(nameWidth),
 		)
 		if err != nil {
 			return err
@@ -239,34 +239,25 @@ func (opts *FetchOptions) pull(ctx context.Context, project app.Application, wor
 		}
 	}
 
-	if template != nil && template.Name() != "" {
-		templateWorkdir, err := unikraft.PlaceComponent(workdir, template.Type(), template.Name())
-		if err != nil {
-			return err
-		}
-
-		popts := []app.ProjectOption{
-			app.WithProjectWorkdir(workdir),
-		}
-
-		if len(opts.Kraftfile) > 0 {
-			popts = append(popts, app.WithProjectKraftfile(templateWorkdir))
-		} else {
-			popts = append(popts, app.WithProjectDefaultKraftfiles())
-		}
-
-		templateProject, err := app.NewProjectFromOptions(ctx, popts...)
-		if err != nil {
-			return err
-		}
-
-		opts.project, err = templateProject.MergeTemplate(ctx, project)
-		if err != nil {
-			return err
-		}
+	templateProject, err := app.NewProjectFromOptions(ctx,
+		app.WithProjectWorkdir(template.Path()),
+		app.WithProjectDefaultKraftfiles(),
+	)
+	if err != nil {
+		return err
 	}
 
-	// Overwrite template with user options
+	opts.project, err = opts.project.MergeTemplate(ctx, templateProject)
+	return err
+}
+
+func (opts *FetchOptions) pull(ctx context.Context, workdir string, norender bool, nameWidth int) error {
+	var missingPacks []pack.Package
+	var processes []*paraprogress.Process
+	var searches []*processtree.ProcessTreeItem
+	parallel := !config.G[config.KraftKit](ctx).NoParallel
+	auths := config.G[config.KraftKit](ctx).Auth
+
 	components, err := opts.project.Components(ctx)
 	if err != nil {
 		return err
@@ -383,6 +374,11 @@ func (opts *FetchOptions) pull(ctx context.Context, project app.Application, wor
 func (opts *FetchOptions) Run(ctx context.Context, _ []string) error {
 	log.G(ctx).Warnf("This command is DEPRECATED and should not be used")
 
+	norender := log.LoggerTypeFromString(config.G[config.KraftKit](ctx).Log.Type) != log.FANCY
+	if err := opts.mergeTemplate(ctx, norender); err != nil {
+		return err
+	}
+
 	// Filter project targets by any provided CLI options
 	selected := opts.project.Targets()
 
@@ -390,7 +386,6 @@ func (opts *FetchOptions) Run(ctx context.Context, _ []string) error {
 		return fmt.Errorf("no targets selected to fetch")
 	}
 
-	norender := log.LoggerTypeFromString(config.G[config.KraftKit](ctx).Log.Type) != log.FANCY
 	nameWidth := -1
 
 	// Calculate the width of the longest process name so that we can align the
@@ -409,7 +404,7 @@ func (opts *FetchOptions) Run(ctx context.Context, _ []string) error {
 	}
 
 	if !opts.NoPull {
-		if err := opts.pull(ctx, opts.project, opts.workdir, norender, nameWidth); err != nil {
+		if err := opts.pull(ctx, opts.workdir, norender, nameWidth); err != nil {
 			return err
 		}
 	}
