@@ -223,23 +223,98 @@ func TestConfigManagerSet_MapField(t *testing.T) {
 	})
 }
 
-func TestFetchConfigDirFromArgsMissingValue(t *testing.T) {
+func TestFetchConfigDirFromArgs(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
 		want string
 	}{
+		{name: "Flag is absent", args: []string{"build"}, want: ""},
 		{name: "Flag is last argument", args: []string{"--config-dir"}, want: ""},
 		{name: "Flag is last after other arguments", args: []string{"build", "--config-dir"}, want: ""},
 		{name: "Flag is followed by another flag", args: []string{"--config-dir", "--log-level"}, want: ""},
 		{name: "Flag with separate value", args: []string{"--config-dir", "/tmp/kraftkit"}, want: "/tmp/kraftkit"},
 		{name: "Flag with equals value", args: []string{"--config-dir=/tmp/kraftkit"}, want: "/tmp/kraftkit"},
+		{name: "Flag value contains equals sign", args: []string{"--config-dir=/tmp/a=b"}, want: "/tmp/a=b"},
+		{name: "Separate flag value contains equals sign", args: []string{"--config-dir", "/tmp/a=b"}, want: "/tmp/a=b"},
+		{name: "Flag is followed by terminator", args: []string{"--config-dir", "--", "/tmp/kraftkit"}, want: ""},
+		{name: "Flag with separate value after terminator is ignored", args: []string{"run", "--", "--config-dir", "/tmp/kraftkit"}, want: ""},
+		{name: "Flag with equals value after terminator is ignored", args: []string{"run", "--", "--config-dir=/tmp/kraftkit"}, want: ""},
+		{name: "Flag before terminator wins over flag after it", args: []string{"--config-dir", "/tmp/kraftkit", "--", "--config-dir", "guest"}, want: "/tmp/kraftkit"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := FetchConfigDirFromArgs(tt.args); got != tt.want {
 				t.Errorf("FetchConfigDirFromArgs(%q): expected %q, got %q", tt.args, tt.want, got)
+			}
+		})
+	}
+}
+
+func TestFetchLogLevelFromArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{name: "Flag is absent", args: []string{"build"}, want: ""},
+		{name: "Flag is last argument", args: []string{"--log-level"}, want: ""},
+		{name: "Flag is last after other arguments", args: []string{"build", "--log-level"}, want: ""},
+		{name: "Flag is followed by another flag", args: []string{"--log-level", "--other"}, want: ""},
+		{name: "Flag with separate value", args: []string{"--log-level", "debug"}, want: "debug"},
+		{name: "Flag with equals value", args: []string{"--log-level=debug"}, want: "debug"},
+		{name: "Flag value contains equals sign", args: []string{"--log-level=a=b"}, want: "a=b"},
+		{name: "Separate flag value contains equals sign", args: []string{"--log-level", "a=b"}, want: "a=b"},
+		{name: "Flag is followed by terminator", args: []string{"--log-level", "--", "debug"}, want: ""},
+		{name: "Flag with separate value after terminator is ignored", args: []string{"run", "--", "--log-level", "debug"}, want: ""},
+		{name: "Flag with equals value after terminator is ignored", args: []string{"run", "--", "--log-level=debug"}, want: ""},
+		{name: "Flag before terminator wins over flag after it", args: []string{"--log-level", "debug", "--", "--log-level", "guest"}, want: "debug"},
+		{name: "Environment is used when flag has no value", env: "from-env", args: []string{"--log-level"}, want: "from-env"},
+		{name: "Environment is used when flag is after terminator", env: "from-env", args: []string{"--", "--log-level", "debug"}, want: "from-env"},
+		{name: "Flag overrides environment", env: "from-env", args: []string{"--log-level", "debug"}, want: "debug"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("KRAFTKIT_LOG_LEVEL", tt.env)
+			if got := FetchLogLevelFromArgs(tt.args); got != tt.want {
+				t.Errorf("FetchLogLevelFromArgs(%q): expected %q, got %q", tt.args, tt.want, got)
+			}
+		})
+	}
+}
+
+func TestFetchLogTypeFromArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{name: "Flag is absent", args: []string{"build"}, want: ""},
+		{name: "Flag is last argument", args: []string{"--log-type"}, want: ""},
+		{name: "Flag is last after other arguments", args: []string{"build", "--log-type"}, want: ""},
+		{name: "Flag is followed by another flag", args: []string{"--log-type", "--other"}, want: ""},
+		{name: "Flag with separate value", args: []string{"--log-type", "json"}, want: "json"},
+		{name: "Flag with equals value", args: []string{"--log-type=json"}, want: "json"},
+		{name: "Flag value contains equals sign", args: []string{"--log-type=a=b"}, want: "a=b"},
+		{name: "Separate flag value contains equals sign", args: []string{"--log-type", "a=b"}, want: "a=b"},
+		{name: "Flag is followed by terminator", args: []string{"--log-type", "--", "json"}, want: ""},
+		{name: "Flag with separate value after terminator is ignored", args: []string{"run", "--", "--log-type", "json"}, want: ""},
+		{name: "Flag with equals value after terminator is ignored", args: []string{"run", "--", "--log-type=json"}, want: ""},
+		{name: "Flag before terminator wins over flag after it", args: []string{"--log-type", "json", "--", "--log-type", "guest"}, want: "json"},
+		{name: "Environment is used when flag has no value", env: "from-env", args: []string{"--log-type"}, want: "from-env"},
+		{name: "Environment is used when flag is after terminator", env: "from-env", args: []string{"--", "--log-type", "json"}, want: "from-env"},
+		{name: "Flag overrides environment", env: "from-env", args: []string{"--log-type", "json"}, want: "json"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("KRAFTKIT_LOG_TYPE", tt.env)
+			if got := FetchLogTypeFromArgs(tt.args); got != tt.want {
+				t.Errorf("FetchLogTypeFromArgs(%q): expected %q, got %q", tt.args, tt.want, got)
 			}
 		})
 	}
