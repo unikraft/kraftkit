@@ -66,7 +66,8 @@ func (p *parser) readNextLine() string {
 		p.data = nil
 	}
 
-	return line
+	// Files can have Windows line endings.
+	return strings.TrimSuffix(line, "\r")
 }
 
 func (p *parser) skipSpaces() {
