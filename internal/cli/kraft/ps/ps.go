@@ -17,6 +17,7 @@ import (
 	"kraftkit.sh/iostreams"
 	"kraftkit.sh/log"
 	mplatform "kraftkit.sh/machine/platform"
+	ukarch "kraftkit.sh/unikraft/arch"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/dustin/go-humanize"
@@ -81,7 +82,23 @@ func (opts *PsOptions) Pre(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("invalid output format: %s", opts.Output)
 	}
 
+	if opts.Architecture != "" {
+		if _, ok := ukarch.ArchitecturesByName()[normalizeArchitecture(opts.Architecture)]; !ok {
+			return fmt.Errorf("unknown architecture: %s", opts.Architecture)
+		}
+	}
+
 	return nil
+}
+
+// normalizeArchitecture returns x86_64 for its other name amd64, which `kraft
+// run` accepts and stores unchanged.  Any other name is returned as it is.
+func normalizeArchitecture(name string) string {
+	if name == "amd64" {
+		return ukarch.ArchitectureX86_64.String()
+	}
+
+	return name
 }
 
 type PsEntry struct {
@@ -178,6 +195,10 @@ func (opts *PsOptions) PsTable(ctx context.Context) ([]PsEntry, error) {
 		if !opts.ShowAll && machine.Status.State != machineapi.MachineStateRunning {
 			continue
 		}
+		if opts.Architecture != "" &&
+			normalizeArchitecture(machine.Spec.Architecture) != normalizeArchitecture(opts.Architecture) {
+			continue
+		}
 		entry := PsEntry{
 			ID:      string(machine.UID),
 			Name:    machine.Name,
@@ -209,6 +230,18 @@ func (opts *PsOptions) PsTable(ctx context.Context) ([]PsEntry, error) {
 }
 
 func (opts *PsOptions) PrintPsTable(ctx context.Context, items []PsEntry) error {
+	// Print one bare ID per line, without a header or colors, such that the
+	// output can be passed on to other commands.
+	if opts.Quiet {
+		for _, item := range items {
+			if _, err := fmt.Fprintln(iostreams.G(ctx).Out, item.ID); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
 	err := iostreams.G(ctx).StartPager()
 	if err != nil {
 		log.G(ctx).Errorf("error starting pager: %v", err)
