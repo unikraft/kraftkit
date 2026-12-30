@@ -391,6 +391,32 @@ func AllowedValues(key string) []string {
 	return []string{}
 }
 
+// fetchFlagFromArgs returns the value of the first occurrence of flag in args,
+// given either as "flag=value" or "flag value", or an empty string if the flag
+// is absent or has no value. Scanning stops at the "--" terminator, since
+// anything after it is not meant for kraft itself.
+func fetchFlagFromArgs(args []string, flag string) string {
+	for idx, arg := range args {
+		if arg == "--" {
+			break
+		}
+
+		name, value, hasValue := strings.Cut(arg, "=")
+		if name != flag {
+			continue
+		}
+		if hasValue {
+			return value
+		}
+		if idx+1 < len(args) && !strings.HasPrefix(args[idx+1], "-") {
+			return args[idx+1]
+		}
+		break
+	}
+
+	return ""
+}
+
 // FetchLogLevelFromArgs returns the log level set via the --log-level flag or
 // the KRAFTKIT_LOG_LEVEL environment variable. This must be called before
 // flags are populated via AttributeFlags so that log messages emitted during
@@ -400,20 +426,8 @@ func FetchLogLevelFromArgs(args []string) (level string) {
 		level = v
 	}
 
-	for idx, arg := range args {
-		if !strings.HasPrefix(arg, "--log-level") {
-			continue
-		}
-		if strings.Contains(arg, "=") {
-			if split := strings.Split(arg, "="); len(split) == 2 {
-				level = split[1]
-			}
-		} else {
-			if idx+1 < len(args) && !strings.HasPrefix(args[idx+1], "-") {
-				level = args[idx+1]
-			}
-		}
-		break
+	if v := fetchFlagFromArgs(args, "--log-level"); v != "" {
+		level = v
 	}
 	return
 }
@@ -427,20 +441,8 @@ func FetchLogTypeFromArgs(args []string) (logType string) {
 		logType = v
 	}
 
-	for idx, arg := range args {
-		if !strings.HasPrefix(arg, "--log-type") {
-			continue
-		}
-		if strings.Contains(arg, "=") {
-			if split := strings.Split(arg, "="); len(split) == 2 {
-				logType = split[1]
-			}
-		} else {
-			if idx+1 < len(args) && !strings.HasPrefix(args[idx+1], "-") {
-				logType = args[idx+1]
-			}
-		}
-		break
+	if v := fetchFlagFromArgs(args, "--log-type"); v != "" {
+		logType = v
 	}
 	return
 }
@@ -449,22 +451,7 @@ func FetchLogTypeFromArgs(args []string) (logType string) {
 // that can be set via the --config-dir flag. This needs to be fetched before flags
 // are populated with AttributeFlags to ensure that the function is called only once.
 func FetchConfigDirFromArgs(args []string) (path string) {
-	for idx, arg := range args {
-		if !strings.HasPrefix(arg, "--config-dir") {
-			continue
-		}
-		if strings.Contains(arg, "=") {
-			if split := strings.Split(arg, "="); len(split) == 2 {
-				path = split[1]
-			}
-		} else {
-			if !strings.HasPrefix(args[idx+1], "-") {
-				path = args[idx+1]
-			}
-		}
-		break
-	}
-	return
+	return fetchFlagFromArgs(args, "--config-dir")
 }
 
 func Default[C any](key string) string {
