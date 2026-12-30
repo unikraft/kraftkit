@@ -62,6 +62,21 @@ func NewDirectoryHandler(path string, auths map[string]config.AuthConfig) (*Dire
 	}, nil
 }
 
+// digestPath returns the path of a blob in the store. A registry can supply the
+// digest, so only a valid digest gives a path.
+func (handle *DirectoryHandler) digestPath(dgst digest.Digest) (string, error) {
+	if err := dgst.Validate(); err != nil {
+		return "", fmt.Errorf("invalid digest %q: %w", dgst.String(), err)
+	}
+
+	return filepath.Join(
+		handle.path,
+		DirectoryHandlerDigestsDir,
+		dgst.Algorithm().String(),
+		dgst.Encoded(),
+	), nil
+}
+
 // DigestInfo implements DigestResolver.
 func (handle *DirectoryHandler) DigestInfo(ctx context.Context, needle digest.Digest) (*content.Info, error) {
 	manifestsDir := filepath.Join(handle.path, DirectoryHandlerDigestsDir)
@@ -72,12 +87,10 @@ func (handle *DirectoryHandler) DigestInfo(ctx context.Context, needle digest.Di
 		return nil, err
 	}
 
-	digestPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		needle.Algorithm().String(),
-		needle.Encoded(),
-	)
+	digestPath, err := handle.digestPath(needle)
+	if err != nil {
+		return nil, err
+	}
 
 	st, err := os.Stat(digestPath)
 	if err != nil {
@@ -302,12 +315,11 @@ func (handle *DirectoryHandler) PullDigest(ctx context.Context, mediaType, fullr
 			// If this checksum does not exist in the existing list, we can safely add
 			// it to the new index.
 			if _, ok := newManifestPlatChecksums[checksum]; ok {
-				oldManifestPath := filepath.Join(
-					handle.path,
-					DirectoryHandlerDigestsDir,
-					localManifest.Digest.Algorithm().String(),
-					localManifest.Digest.Encoded(),
-				)
+				oldManifestPath, err := handle.digestPath(localManifest.Digest)
+				if err != nil {
+					return fmt.Errorf("could not resolve old manifest: %w", err)
+				}
+
 				if err := os.Remove(oldManifestPath); err != nil {
 					return fmt.Errorf("could not remove old manifest '%s': %w", oldManifestPath, err)
 				}
@@ -418,12 +430,10 @@ func (handle *DirectoryHandler) PullDigest(ctx context.Context, mediaType, fullr
 		// Only pull the manifest if does not exist locally.
 		manifest, _, err := handle.ResolveManifest(ctx, fullref, dgst)
 		if err != nil {
-			manifestPath := filepath.Join(
-				handle.path,
-				DirectoryHandlerDigestsDir,
-				dgst.Algorithm().String(),
-				dgst.Encoded(),
-			)
+			manifestPath, err := handle.digestPath(dgst)
+			if err != nil {
+				return err
+			}
 
 			image := v1Image
 
@@ -438,6 +448,18 @@ func (handle *DirectoryHandler) PullDigest(ctx context.Context, mediaType, fullr
 
 			if err = json.Unmarshal(manifestRaw, &manifest); err != nil {
 				return fmt.Errorf("could not unmarshal raw manifest: %w", err)
+			}
+
+			// Check all digests before the manifest goes into the store.
+			configPath, err := handle.digestPath(manifest.Config.Digest)
+			if err != nil {
+				return fmt.Errorf("could not resolve config of manifest '%s': %w", dgst.String(), err)
+			}
+
+			for _, layer := range manifest.Layers {
+				if _, err := handle.digestPath(layer.Digest); err != nil {
+					return fmt.Errorf("could not resolve layer of manifest '%s': %w", dgst.String(), err)
+				}
 			}
 
 			if err = os.MkdirAll(filepath.Dir(manifestPath), 0o775); err != nil {
@@ -460,13 +482,6 @@ func (handle *DirectoryHandler) PullDigest(ctx context.Context, mediaType, fullr
 				}
 				return fmt.Errorf("could not write manifest: %w", err)
 			}
-
-			configPath := filepath.Join(
-				handle.path,
-				DirectoryHandlerDigestsDir,
-				manifest.Config.Digest.Algorithm().String(),
-				manifest.Config.Digest.Hex(),
-			)
 
 			// Only pull the config if does not exist locally.
 			if _, err := os.Stat(configPath); err != nil {
@@ -634,12 +649,10 @@ func (handle *DirectoryHandler) PullDigest(ctx context.Context, mediaType, fullr
 			progresReader = reader
 		}
 
-		layerPath := filepath.Join(
-			handle.path,
-			DirectoryHandlerDigestsDir,
-			dgst.Algorithm().String(),
-			dgst.Encoded(),
-		)
+		layerPath, err := handle.digestPath(dgst)
+		if err != nil {
+			return err
+		}
 
 		if err = os.MkdirAll(filepath.Dir(layerPath), 0o775); err != nil {
 			return fmt.Errorf("could not make directory: %w", err)
@@ -716,12 +729,10 @@ func (handle *DirectoryHandler) ListDigests(ctx context.Context) ([]digest.Diges
 
 // DeleteDigest implements DigestDeleter.
 func (handle *DirectoryHandler) DeleteDigest(ctx context.Context, dgst digest.Digest) error {
-	digestPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		dgst.Algorithm().String(),
-		dgst.Encoded(),
-	)
+	digestPath, err := handle.digestPath(dgst)
+	if err != nil {
+		return err
+	}
 
 	if err := os.Remove(digestPath); err != nil {
 		return fmt.Errorf("could not remove digest: %w", err)
@@ -736,12 +747,10 @@ func (handle *DirectoryHandler) DeleteDigest(ctx context.Context, dgst digest.Di
 
 // ReadDigest implements DigestReader.
 func (handle *DirectoryHandler) ReadDigest(ctx context.Context, dgst digest.Digest) (io.ReadCloser, error) {
-	digestPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		dgst.Algorithm().String(),
-		dgst.Encoded(),
-	)
+	digestPath, err := handle.digestPath(dgst)
+	if err != nil {
+		return nil, err
+	}
 
 	if _, err := os.Stat(digestPath); err != nil {
 		return nil, fmt.Errorf("could not find digest '%s': %w", dgst.String(), err)
@@ -757,12 +766,10 @@ func (handle *DirectoryHandler) ReadDigest(ctx context.Context, dgst digest.Dige
 
 // SaveDescriptor implements DescriptorSaver.
 func (handle *DirectoryHandler) SaveDescriptor(ctx context.Context, ref string, desc ocispec.Descriptor, reader io.Reader, onProgress func(float64)) error {
-	blobPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		desc.Digest.Algorithm().String(),
-		desc.Digest.Encoded(),
-	)
+	blobPath, err := handle.digestPath(desc.Digest)
+	if err != nil {
+		return err
+	}
 
 	// Create the parent directory if it does not exist
 	if err := os.MkdirAll(filepath.Dir(blobPath), 0o774); err != nil {
@@ -942,12 +949,10 @@ func (handle *DirectoryHandler) PushDescriptor(ctx context.Context, fullref stri
 
 // ResolveManifest implements ManifestResolver.
 func (handle *DirectoryHandler) ResolveManifest(ctx context.Context, fullref string, dgst digest.Digest) (*ocispec.Manifest, *ocispec.Image, error) {
-	manifestPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		dgst.Algorithm().String(),
-		dgst.Encoded(),
-	)
+	manifestPath, err := handle.digestPath(dgst)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// Check whether the manifest exists
 	if _, err := os.Stat(manifestPath); err != nil {
@@ -977,12 +982,10 @@ func (handle *DirectoryHandler) ResolveManifest(ctx context.Context, fullref str
 		return nil, nil, fmt.Errorf("file at digest '%s' is not an image manifest (missing config digest)", dgst.String())
 	}
 
-	imagePath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		manifest.Config.Digest.Algorithm().String(),
-		manifest.Config.Digest.Hex(),
-	)
+	imagePath, err := handle.digestPath(manifest.Config.Digest)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not resolve config of manifest '%s': %w", dgst.String(), err)
+	}
 
 	// Check whether the manifest exists
 	if _, err := os.Stat(imagePath); err != nil {
@@ -1120,12 +1123,10 @@ func removeEmptyDirs(dir, root string) error {
 }
 
 func (handle *DirectoryHandler) DeleteManifest(ctx context.Context, fullref string, dgst digest.Digest) error {
-	manifestPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		dgst.Algorithm().String(),
-		dgst.Hex(),
-	)
+	manifestPath, err := handle.digestPath(dgst)
+	if err != nil {
+		return err
+	}
 
 	defer func() {
 		log.G(ctx).
@@ -1164,12 +1165,13 @@ func (handle *DirectoryHandler) DeleteManifest(ctx context.Context, fullref stri
 	}
 
 	for _, layer := range manifest.Layers {
-		layerPath := filepath.Join(
-			handle.path,
-			DirectoryHandlerDigestsDir,
-			layer.Digest.Algorithm().String(),
-			layer.Digest.Hex(),
-		)
+		// An invalid digest has no blob in the store. Skip it, so that the user can
+		// delete the image.
+		layerPath, err := handle.digestPath(layer.Digest)
+		if err != nil {
+			log.G(ctx).Warnf("skipping layer of manifest '%s': %v", dgst.String(), err)
+			continue
+		}
 
 		log.G(ctx).
 			WithField("digest", layer.Digest.String()).
@@ -1180,19 +1182,17 @@ func (handle *DirectoryHandler) DeleteManifest(ctx context.Context, fullref stri
 		}
 	}
 
-	configPath := filepath.Join(
-		handle.path,
-		DirectoryHandlerDigestsDir,
-		manifest.Config.Digest.Algorithm().String(),
-		manifest.Config.Digest.Hex(),
-	)
+	configPath, err := handle.digestPath(manifest.Config.Digest)
+	if err != nil {
+		log.G(ctx).Warnf("skipping config of manifest '%s': %v", dgst.String(), err)
+	} else {
+		log.G(ctx).
+			WithField("digest", manifest.Config.Digest.String()).
+			Trace("deleting config")
 
-	log.G(ctx).
-		WithField("digest", manifest.Config.Digest.String()).
-		Trace("deleting config")
-
-	if err := os.RemoveAll(configPath); err != nil {
-		return fmt.Errorf("could not delete config digest from manifest '%s': %w", dgst.String(), err)
+		if err := os.RemoveAll(configPath); err != nil {
+			return fmt.Errorf("could not delete config digest from manifest '%s': %w", dgst.String(), err)
+		}
 	}
 
 	// Update the index manifest such that the specific manifests do not exit.  If
