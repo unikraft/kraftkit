@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,21 +24,22 @@ import (
 var tprog *tea.Program
 
 type ParaProgress struct {
-	processes     []*Process
-	quitting      bool
-	width         int
-	timerWidth    int
-	parallel      bool
-	ctx           context.Context
-	norender      bool
-	maxConcurrent int
-	curr          int
-	err           error
-	errChan       chan error
-	failFast      bool
-	nameWidth     int
-	timeout       time.Duration
-	oldOut        iostreams.FileWriter
+	processes  []*Process
+	completed  []int
+	quitting   bool
+	width      int
+	height     int
+	timerWidth int
+	parallel   bool
+	ctx        context.Context
+	norender   bool
+	curr       int
+	err        error
+	errChan    chan error
+	failFast   bool
+	nameWidth  int
+	timeout    time.Duration
+	oldOut     iostreams.FileWriter
 }
 
 func NewParaProgress(ctx context.Context, processes []*Process, opts ...ParaProgressOption) (*ParaProgress, error) {
@@ -138,9 +140,12 @@ func (pd *ParaProgress) Start() error {
 		teaOpts = append(teaOpts, tea.WithoutRenderer())
 	} else {
 		// Set this super early (even before bubbletea), as fast exiting processes
-		// may not have received the window size update and therefore pd.width is
-		// set to zero.
-		pd.width, pd.maxConcurrent, _ = term.GetSize(int(os.Stdout.Fd()))
+		// may not have received the window size update and therefore pd.width and
+		// pd.height are set to zero.
+		pd.width, pd.height, _ = term.GetSize(int(os.Stdout.Fd()))
+		for _, process := range pd.processes {
+			process.width = pd.width
+		}
 	}
 
 	// Query the terminal before the program reads it.
@@ -183,6 +188,9 @@ func (md *ParaProgress) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		md.width = msg.Width
+		md.height = msg.Height
 	// tea.KeyPressMsg is sent whenever there is a keyboard interrupt
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -192,6 +200,14 @@ func (md *ParaProgress) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return md, tea.Quit
 		}
 	case StatusMsg:
+		if msg.status == StatusSuccess {
+			for i, p := range md.processes {
+				if p.id == msg.ID && !slices.Contains(md.completed, i) {
+					md.completed = append(md.completed, i)
+					break
+				}
+			}
+		}
 		if msg.err != nil {
 			md.err = msg.err
 		}
@@ -256,5 +272,150 @@ func (md ParaProgress) View() tea.View {
 		content = append(content, tui.TextLightGray("ctrl+c to cancel"))
 	}
 
-	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left, content...))
+	rendered := lipgloss.JoinVertical(lipgloss.Left, content...)
+	if md.height <= 0 || lipgloss.Height(rendered) <= md.height {
+		return tea.NewView(rendered)
+	}
+
+	return tea.NewView(md.renderConstrained())
+}
+
+func (md ParaProgress) renderConstrained() string {
+	left := md.height
+	if md.height > 1 {
+		left-- // Keep one row for the footer.
+	}
+
+	bars := make([]string, len(md.processes))
+	barRows := make([]int, len(md.processes))
+	totalRows, otherRows, failedLogs := 0, 0, 0
+	for i, p := range md.processes {
+		bars[i] = p.viewWithMaxLogs(0)
+		barRows[i] = lipgloss.Height(bars[i])
+		totalRows += barRows[i]
+		switch p.Status {
+		case StatusFailed:
+			failedLogs += p.visibleLogCount()
+		case StatusSuccess, StatusPending:
+			otherRows += barRows[i]
+		}
+	}
+
+	order := md.priorityOrder()
+	selected := make([]bool, len(md.processes))
+	logRows := make([]int, len(md.processes))
+	addBars := func(statuses ...ProcessStatus) {
+		for _, i := range order {
+			if slices.Contains(statuses, md.processes[i].Status) && barRows[i] <= left {
+				selected[i] = true
+				left -= barRows[i]
+			}
+		}
+	}
+	addLogs := func(status ProcessStatus) {
+		for _, i := range order {
+			if selected[i] && md.processes[i].Status == status {
+				logRows[i] = min(md.processes[i].visibleLogCount(), left)
+				left -= logRows[i]
+			}
+		}
+	}
+
+	// Show all processes if their bars fit and trading completed/pending rows
+	// wouldn't free extra rows for failed-process logs.
+	if totalRows <= left && (failedLogs <= left-totalRows || otherRows <= 1) {
+		addBars(StatusFailed, StatusRunning, StatusSuccess, StatusPending)
+		addLogs(StatusFailed)
+		addLogs(StatusRunning)
+	} else {
+		left-- // Keep one row for the summary.
+		addBars(StatusFailed, StatusRunning)
+		addLogs(StatusFailed)
+		addBars(StatusSuccess, StatusPending)
+	}
+
+	content := make([]string, 0, md.height)
+	for i, p := range md.processes {
+		if !selected[i] {
+			continue
+		}
+		if logRows[i] == 0 {
+			content = append(content, bars[i])
+		} else {
+			content = append(content, p.viewWithMaxLogs(logRows[i]))
+		}
+	}
+	if hidden := len(md.processes) - len(content); hidden > 0 {
+		content = append(content, md.summaryLine(hidden))
+	}
+
+	if md.height > 1 {
+		if md.quitting {
+			content = append(content, "")
+		} else {
+			content = append(content, tui.TextLightGray("ctrl+c to cancel"))
+		}
+	}
+
+	return lipgloss.JoinVertical(lipgloss.Left, content...)
+}
+
+func (md ParaProgress) priorityOrder() []int {
+	order := make([]int, 0, len(md.processes))
+	seen := make([]bool, len(md.processes))
+
+	for _, status := range []ProcessStatus{StatusFailed, StatusRunning, StatusSuccess, StatusPending} {
+		if status == StatusSuccess {
+			for _, i := range slices.Backward(md.completed) {
+				if !seen[i] && md.processes[i].Status == StatusSuccess {
+					seen[i] = true
+					order = append(order, i)
+				}
+			}
+			for i := len(md.processes) - 1; i >= 0; i-- {
+				if !seen[i] && md.processes[i].Status == StatusSuccess {
+					seen[i] = true
+					order = append(order, i)
+				}
+			}
+			continue
+		}
+
+		for i, p := range md.processes {
+			if !seen[i] && p.Status == status {
+				seen[i] = true
+				order = append(order, i)
+			}
+		}
+	}
+
+	return order
+}
+
+func (md ParaProgress) summaryLine(hidden int) string {
+	completed := 0
+	failed := 0
+	for _, p := range md.processes {
+		switch p.Status {
+		case StatusSuccess:
+			completed++
+		case StatusFailed:
+			failed++
+		}
+	}
+
+	total := len(md.processes)
+	var text string
+	switch {
+	case hidden == total && failed > 0:
+		text = fmt.Sprintf("... %d/%d completed, %d failed", completed, total, failed)
+	case hidden == total:
+		text = fmt.Sprintf("... %d/%d completed", completed, total)
+	case failed > 0:
+		text = fmt.Sprintf("... %d more (%d/%d completed, %d failed)", hidden, completed, total, failed)
+	default:
+		text = fmt.Sprintf("... %d more (%d/%d completed)", hidden, completed, total)
+	}
+
+	return tui.TextLightGray(text)
 }
