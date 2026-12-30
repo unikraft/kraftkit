@@ -126,6 +126,7 @@ func (opts *GithubAction) parseKraftfileVolumes(ctx context.Context, machine *ma
 		})
 		if err == nil && vol != nil && vol.Spec.Source != "" {
 			vol.Spec.Destination = volcfg.Destination()
+			vol.Spec.ReadOnly = volcfg.ReadOnly()
 			machine.Spec.Volumes = append(machine.Spec.Volumes, *vol)
 			continue
 		}

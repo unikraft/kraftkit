@@ -332,6 +332,7 @@ func (opts *RunOptions) parseKraftfileVolumes(ctx context.Context, project app.A
 
 		if err == nil && vol != nil && vol.Spec.Source != "" {
 			vol.Spec.Destination = volcfg.Destination()
+			vol.Spec.ReadOnly = volcfg.ReadOnly()
 			machine.Spec.Volumes = append(machine.Spec.Volumes, *vol)
 			continue
 		}
