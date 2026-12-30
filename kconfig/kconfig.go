@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
@@ -155,8 +154,12 @@ type kconfigParser struct {
 	stack     []*KConfigMenu
 	cur       *KConfigMenu
 	baseDir   string
-	helpIdent int
+	helpIdent int // indentation of the current help text, 0 outside of one
 }
+
+// helpStart is the value of helpIdent until the first line of a help text, which
+// sets the indentation, is read.
+const helpStart = -1
 
 func Parse(file string, env ...*KeyValue) (*KConfigFile, error) {
 	data, err := os.ReadFile(file)
@@ -217,6 +220,8 @@ func (kp *kconfigParser) parseFile() {
 		}
 	}
 
+	// A help text does not continue in the file which includes this one.
+	kp.helpIdent = 0
 	kp.endCurrent()
 }
 
@@ -225,12 +230,28 @@ func (kp *kconfigParser) parseLine() {
 		return
 	}
 
+	// A help text ends before the first line which is indented less than its first
+	// line, not counting empty lines.  It is empty if the first line is not
+	// indented at all.
+	if kp.helpIdent == helpStart {
+		kp.helpIdent = kp.identLevel()
+	}
 	if kp.helpIdent != 0 {
 		if kp.identLevel() >= kp.helpIdent {
-			_ = kp.ConsumeLine()
+			cur := kp.current()
+			if cur.Help != "" {
+				cur.Help += " "
+			}
+			cur.Help += kp.ConsumeLine()
 			return
 		}
 		kp.helpIdent = 0
+	}
+
+	// Only lines outside of a help text are continued with \ at the end.
+	kp.joinLines()
+	if kp.eol() {
+		return
 	}
 
 	if kp.TryConsume("#") {
@@ -409,7 +430,9 @@ func (kp *kconfigParser) parseProperty(prop string) {
 		}
 
 	case "help", "---help---":
-		kp.tryParseHelp()
+		// The text itself is read by parseLine.
+		cur.Help = ""
+		kp.helpIdent = helpStart
 
 	default:
 		kp.failf("unknown line")
@@ -517,24 +540,4 @@ func (kp *kconfigParser) parseDefaultValue() {
 	}
 
 	kp.current().Default = def
-}
-
-func (kp *kconfigParser) tryParseHelp() {
-	var help []string
-	baseHelpIdent := -1
-	for kp.nextLine() {
-		if kp.eol() {
-			continue
-		}
-		if len(help) > 0 && kp.identLevel() < baseHelpIdent {
-			break
-		}
-		if baseHelpIdent == -1 {
-			baseHelpIdent = kp.identLevel()
-		}
-		help = append(help, kp.ConsumeLine())
-		kp.helpIdent = kp.identLevel()
-	}
-
-	kp.current().Help = strings.Join(help, " ")
 }

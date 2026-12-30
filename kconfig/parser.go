@@ -36,7 +36,6 @@ func newParser(data []byte, baseDir, file string, env KeyValueMap) *parser {
 }
 
 // nextLine resets the parser to the next line.
-// Automatically concatenates lines split with \ at the end.
 func (p *parser) nextLine() bool {
 	if p.err != nil || len(p.data) == 0 {
 		return false
@@ -45,14 +44,19 @@ func (p *parser) nextLine() bool {
 	p.col = 0
 	p.line++
 	p.current = p.readNextLine()
+	p.skipSpaces()
+	return true
+}
 
-	for p.current != "" && p.current[len(p.current)-1] == '\\' && len(p.data) != 0 {
+// joinLines appends the next line to the current one for as long as the latter
+// ends with \.
+func (p *parser) joinLines() {
+	for strings.HasSuffix(p.current, "\\") {
 		p.current = p.current[:len(p.current)-1] + p.readNextLine()
 		p.line++
 	}
 
 	p.skipSpaces()
-	return true
 }
 
 func (p *parser) readNextLine() string {
