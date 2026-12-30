@@ -7,7 +7,9 @@ package lib
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"kraftkit.sh/kconfig"
@@ -32,6 +34,18 @@ func TransformFromSchema(ctx context.Context, name string, props interface{}) (L
 			unikraft.ComponentTypeLib,
 			lib.name,
 		)
+
+		// TranslateFromSchema treats a source it cannot find as a version.
+		entry, _ := props.(map[string]interface{})
+		source, _ := entry["source"].(string)
+		if source != "" && !filepath.IsAbs(source) {
+			path := utils.RelativePath(uk.UK_BASE, source)
+			if info, err := os.Stat(path); err == nil && info.IsDir() {
+				entry = maps.Clone(entry)
+				entry["source"] = path
+				props = entry
+			}
+		}
 	}
 
 	c, err := component.TranslateFromSchema(props)

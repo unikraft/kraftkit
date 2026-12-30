@@ -336,12 +336,29 @@ func (app *application) MergeTemplate(ctx context.Context, merge Application) (A
 	// app.template = merge.Template()
 
 	libs, err := merge.Libraries(ctx)
-	if err == nil {
+	if err != nil {
+		return nil, fmt.Errorf("getting the libraries of template %q: %w", merge.Name(), err)
+	}
+	if len(libs) > 0 {
 		if app.libraries == nil {
 			app.libraries = map[string]*lib.LibraryConfig{}
 		}
-		for id, lib := range libs {
-			app.libraries[id] = lib
+		for id, library := range libs {
+			if _, exists := app.libraries[id]; exists || library.IsInternal() {
+				continue
+			}
+
+			// Remote libraries are pulled into the application's workdir.
+			if library.Path() != library.Source() {
+				path, err := unikraft.PlaceComponent(app.workingDir, library.Type(), library.Name())
+				if err != nil {
+					return nil, err
+				}
+				local := *library
+				local.SetPath(path)
+				library = &local
+			}
+			app.libraries[id] = library
 		}
 	}
 
@@ -810,6 +827,10 @@ func (app *application) Unset(ctx context.Context, tc target.Target, extra kconf
 // Build offers an invocation of the Unikraft build system with the contextual
 // information of the applications
 func (app *application) Build(ctx context.Context, tc target.Target, opts ...BuildOption) error {
+	if app.unikraft == nil {
+		return fmt.Errorf("application has no unikraft configuration")
+	}
+
 	bopts := &BuildOptions{}
 	for _, o := range opts {
 		err := o(bopts)

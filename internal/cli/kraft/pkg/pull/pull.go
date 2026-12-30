@@ -123,10 +123,6 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 		}
 	}
 
-	if len(opts.Output) == 0 {
-		opts.Output = opts.Workdir
-	}
-
 	if len(args) == 0 {
 		args = []string{opts.Workdir}
 	}
@@ -170,7 +166,7 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 	if f, err := os.Stat(args[0]); err == nil && f.IsDir() {
 		log.G(ctx).Debug("ignoring -w|--workdir")
 		opts.Workdir = args[0]
-		popts := []app.ProjectOption{}
+		popts := []app.ProjectOption{app.WithProjectWorkdir(opts.Workdir)}
 
 		if len(opts.Kraftfile) > 0 {
 			popts = append(popts, app.WithProjectKraftfile(opts.Kraftfile))
@@ -178,25 +174,16 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 			popts = append(popts, app.WithProjectDefaultKraftfiles())
 		}
 
-		project, err := app.NewProjectFromOptions(
-			ctx,
-			append(popts, app.WithProjectWorkdir(opts.Workdir))...,
-		)
+		project, err := app.NewProjectFromOptions(ctx, popts...)
 		if err != nil {
 			return err
 		}
 
-		if _, err = project.Components(ctx); err != nil {
-			template := project.Template()
-			if template == nil {
-				return err
-			}
+		if template := project.Template(); template != nil {
+			if stat, err := os.Stat(template.Path()); err != nil || !stat.IsDir() {
+				var pullPack pack.Package
+				var packages []pack.Package
 
-			var pullPack pack.Package
-			var packages []pack.Package
-
-			// Pull the template from the package manager
-			if template != nil {
 				search := processtree.NewProcessTreeItem(
 					fmt.Sprintf("finding %s",
 						unikraft.TypeNameVersion(template),
@@ -204,8 +191,9 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 					func(ctx context.Context) error {
 						qopts := []packmanager.QueryOption{
 							packmanager.WithName(template.Name()),
-							packmanager.WithTypes(unikraft.ComponentTypeApp),
+							packmanager.WithTypes(template.Type()),
 							packmanager.WithVersion(template.Version()),
+							packmanager.WithSource(template.Source()),
 							packmanager.WithRemote(opts.Update),
 							packmanager.WithPlatform(opts.Platform),
 							packmanager.WithArchitecture(opts.Architecture),
@@ -272,18 +260,16 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 						return pullPack.Pull(
 							ctx,
 							pack.WithPullProgressFunc(w),
-							pack.WithPullWorkdir(opts.Output),
+							pack.WithPullWorkdir(project.WorkingDir()),
 							// pack.WithPullChecksum(!opts.NoChecksum),
 							// pack.WithPullCache(!opts.NoCache),
 						)
 					},
 				)
 
-				processes = append(processes, proc)
-
 				paramodel, err := paraprogress.NewParaProgress(
 					ctx,
-					processes,
+					[]*paraprogress.Process{proc},
 					paraprogress.IsParallel(parallel),
 					paraprogress.WithRenderer(norender),
 					paraprogress.WithFailFast(true),
@@ -297,20 +283,15 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 				}
 			}
 
-			templateWorkdir, err := unikraft.PlaceComponent(opts.Output, template.Type(), template.Name())
-			if err != nil {
-				return err
-			}
-
-			templateProject, err := app.NewProjectFromOptions(
-				ctx,
-				append(popts, app.WithProjectWorkdir(templateWorkdir))...,
+			templateProject, err := app.NewProjectFromOptions(ctx,
+				app.WithProjectWorkdir(template.Path()),
+				app.WithProjectDefaultKraftfiles(),
 			)
 			if err != nil {
 				return err
 			}
 
-			project, err = templateProject.MergeTemplate(ctx, project)
+			project, err = project.MergeTemplate(ctx, templateProject)
 			if err != nil {
 				return err
 			}
@@ -322,6 +303,9 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 			return err
 		}
 		for _, c := range components {
+			if c.Path() == c.Source() {
+				continue
+			}
 			queries = append(queries, []packmanager.QueryOption{
 				packmanager.WithName(c.Name()),
 				packmanager.WithVersion(c.Version()),
@@ -331,6 +315,10 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 				packmanager.WithPlatform(opts.Platform),
 				packmanager.WithArchitecture(opts.Architecture),
 			})
+		}
+
+		if len(components) > 0 && len(queries) == 0 && project.Runtime() == nil {
+			return nil
 		}
 
 		if project.Runtime() != nil {
@@ -354,6 +342,10 @@ func (opts *PullOptions) Run(ctx context.Context, args []string) error {
 				packmanager.WithKConfig(opts.KConfig),
 			})
 		}
+	}
+
+	if len(opts.Output) == 0 {
+		opts.Output = opts.Workdir
 	}
 
 	if len(queries) == 0 {
