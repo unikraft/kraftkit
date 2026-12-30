@@ -9,6 +9,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dustin/go-humanize"
@@ -32,7 +34,8 @@ func PrintPackages(ctx context.Context, out io.Writer, style string, packs ...pa
 		formats[p.Format()] = append(formats[p.Format()], p)
 	}
 
-	for _, packs := range formats {
+	for _, format := range slices.Sorted(maps.Keys(formats)) {
+		packs := formats[format]
 		table, err := tableprinter.NewTablePrinter(ctx,
 			tableprinter.WithMaxWidth(iostreams.G(ctx).TerminalWidth()),
 			tableprinter.WithOutputFormatFromString(style),

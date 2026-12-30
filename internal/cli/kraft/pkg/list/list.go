@@ -5,10 +5,11 @@
 package list
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
@@ -33,7 +34,7 @@ type ListOptions struct {
 	All       bool   `long:"all" usage:"Show everything"`
 	Arch      string `long:"arch" usage:"Set a specific arhitecture to list for"`
 	Kraftfile string `long:"kraftfile" short:"K" usage:"Set an alternative path of the Kraftfile"`
-	Limit     int    `long:"limit" short:"l" usage:"Set the maximum number of results" default:"50"`
+	Limit     int    `long:"limit" short:"l" usage:"Set the maximum number of results (0 for no limit)"`
 	Local     bool   `long:"local" usage:"Show local packages only"`
 	NoLimit   bool   `long:"no-limit" usage:"Do not limit the number of items to print"`
 	Output    string `long:"output" short:"o" usage:"Set output format. Options: table,yaml,json,list" default:"table"`
@@ -149,7 +150,7 @@ func (opts *ListOptions) Run(ctx context.Context, args []string) error {
 		}
 	}
 
-	packages := make(map[string][]pack.Package)
+	var found []pack.Package
 
 	// List pacakges part of a project
 	if f, err := os.Stat(workdir); len(workdir) > 0 && err == nil && f.IsDir() {
@@ -170,8 +171,6 @@ func (opts *ListOptions) Run(ctx context.Context, args []string) error {
 
 		fmt.Fprint(iostreams.G(ctx).Out, project.PrintInfo(ctx))
 	} else {
-		var found []pack.Package
-
 		parallel := !config.G[config.KraftKit](ctx).NoParallel
 		norender := log.LoggerTypeFromString(config.G[config.KraftKit](ctx).Log.Type) != log.FANCY
 
@@ -231,39 +230,31 @@ func (opts *ListOptions) Run(ctx context.Context, args []string) error {
 		if err := treemodel.Start(); err != nil {
 			return fmt.Errorf("could not complete search: %v", err)
 		}
-
-		for _, p := range found {
-			format := p.Format().String()
-			if _, ok := packages[format]; !ok {
-				packages[format] = make([]pack.Package, 0)
-			}
-
-			packages[format] = append(packages[format], p)
-		}
 	}
 
-	if len(packages) == 0 {
+	if len(found) == 0 {
 		log.G(ctx).Info("no packages found")
 		return nil
 	}
 
-	for format, packs := range packages {
-		// Sort packages by type, name, version, format
-		sort.Slice(packs, func(i, j int) bool {
-			if packages[format][i].Type() != packages[format][j].Type() {
-				return packages[format][i].Type() < packages[format][j].Type()
-			}
+	// The catalog has a random order.  Compare until no two packages are equal,
+	// such that the limit always keeps the same ones.
+	slices.SortFunc(found, func(a, b pack.Package) int {
+		return cmp.Or(
+			cmp.Compare(a.Format(), b.Format()),
+			cmp.Compare(a.Type(), b.Type()),
+			cmp.Compare(a.Name(), b.Name()),
+			cmp.Compare(a.Version(), b.Version()),
+			// Contains the platform and architecture of an image.
+			cmp.Compare(a.String(), b.String()),
+			// Images for the same platform can still differ in their KConfig options.
+			// The columns contain the digest.
+			cmp.Compare(fmt.Sprint(a.Columns()), fmt.Sprint(b.Columns())),
+		)
+	})
 
-			if packages[format][i].Name() != packages[format][j].Name() {
-				return packages[format][i].Name() < packages[format][j].Name()
-			}
-
-			if packages[format][i].Version() != packages[format][j].Version() {
-				return packages[format][i].Version() < packages[format][j].Version()
-			}
-
-			return packages[format][i].Format() < packages[format][j].Format()
-		})
+	if opts.Limit > 0 {
+		found = found[:min(opts.Limit, len(found))]
 	}
 
 	err = iostreams.G(ctx).StartPager()
@@ -273,11 +264,5 @@ func (opts *ListOptions) Run(ctx context.Context, args []string) error {
 
 	defer iostreams.G(ctx).StopPager()
 
-	for _, packs := range packages {
-		if err := pkgutils.PrintPackages(ctx, iostreams.G(ctx).Out, opts.Output, packs...); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return pkgutils.PrintPackages(ctx, iostreams.G(ctx).Out, opts.Output, found...)
 }
