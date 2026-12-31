@@ -240,7 +240,28 @@ func (d *Process) Update(msg tea.Msg) (*Process, tea.Cmd) {
 	return d, tea.Batch(cmds...)
 }
 
+func (p Process) visibleLogCount() int {
+	if p.Status == StatusSuccess || p.percent >= 1 || len(p.logs) == 0 {
+		return 0
+	}
+
+	if p.Status != StatusFailed && len(p.logs) > LOGLEN {
+		return LOGLEN
+	}
+
+	return len(p.logs)
+}
+
 func (p Process) View() string {
+	n := p.visibleLogCount()
+	s := p.viewWithMaxLogs(n)
+	if n > 0 {
+		s += "\n"
+	}
+	return s
+}
+
+func (p Process) viewWithMaxLogs(maxLogs int) string {
 	left := ""
 
 	switch p.Status {
@@ -282,25 +303,9 @@ func (p Process) View() string {
 		right,
 	)
 
-	// Print the logs for this item
-	if p.Status != StatusSuccess && p.percent < 1 {
-		// Newline for the logs
-		if len(p.logs) > 0 {
-			s += "\n"
-		}
-
-		truncate := 0
-
-		if p.Status != StatusFailed {
-			loglen := len(p.logs) - LOGLEN
-			if loglen > 0 {
-				truncate = loglen
-			}
-		}
-
-		for _, line := range p.logs[truncate:] {
-			s += line + "\n"
-		}
+	if maxLogs > 0 && len(p.logs) > 0 {
+		maxLogs = min(maxLogs, len(p.logs))
+		s += "\n" + strings.Join(p.logs[len(p.logs)-maxLogs:], "\n")
 	}
 
 	return s
