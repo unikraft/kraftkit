@@ -246,6 +246,7 @@ func (opts *RunOptions) parseVolumes(ctx context.Context, machine *machineapi.Ma
 		}
 		if vol != nil {
 			vol.Spec.Destination = mountPath
+			vol.Spec.ReadOnly = false // -v has no read-only option yet.
 			machine.Spec.Volumes = append(machine.Spec.Volumes, *vol)
 			continue
 		}
