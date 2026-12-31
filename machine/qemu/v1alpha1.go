@@ -362,6 +362,7 @@ func (service *machineV1alpha1Service) Create(ctx context.Context, machine *mach
 					SecurityModel: QemuFsDevLocalSecurityModelMappedXattr,
 					Id:            hvirtioid,
 					Path:          vol.Spec.Source,
+					Readonly:      vol.Spec.ReadOnly,
 				}),
 				WithDevice(QemuDeviceVirtio9pPci{
 					Fsdev:    hvirtioid,
