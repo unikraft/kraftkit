@@ -860,7 +860,9 @@ func (service *machineV1alpha1Service) Get(ctx context.Context, machine *machine
 	// Backwards compatibility with older runs
 	memory := "0Mi"
 	if qcfg.Memory.String() != "" {
-		memory = strings.SplitN(qcfg.Memory.String(), "=", 2)[1]
+		// The "M" and "G" suffixes of QEMU's -m option are binary units, so read
+		// them back as "Mi" and "Gi".
+		memory = strings.SplitN(qcfg.Memory.String(), "=", 2)[1] + "i"
 	}
 
 	machine.Spec.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(memory)
