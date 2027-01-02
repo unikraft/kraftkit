@@ -106,49 +106,14 @@ func (mp *ManifestProvider) DeleteManifest(ctx context.Context) error {
 	var errs []error
 
 	for _, channel := range mp.manifest.Channels {
-		ext := filepath.Ext(channel.Resource)
-		if ext == ".gz" {
-			ext = ".tar.gz"
-		}
-
-		resource := filepath.Join(
-			mp.manifest.mopts.cacheDir, mp.manifest.Name+"-"+channel.Name+ext,
-		)
-
-		if _, err := os.Stat(resource); err == nil {
-			log.G(ctx).
-				WithField("file", resource).
-				Debug("deleting")
-			if err := os.Remove(resource); err != nil {
-				errs = append(errs, err)
-			}
-		} else if _, err := os.Stat(channel.Resource); err == nil {
-			log.G(ctx).
-				WithField("dir", channel.Resource).
-				Debug("deleting")
-			if err := os.RemoveAll(channel.Resource); err != nil {
-				errs = append(errs, err)
-			}
+		if err := removeArchiveCache(ctx, mp.manifest, channel.Resource); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
 	for _, version := range mp.manifest.Versions {
-		ext := filepath.Ext(version.Resource)
-		if ext == ".gz" {
-			ext = ".tar.gz"
-		}
-
-		resource := filepath.Join(
-			mp.manifest.mopts.cacheDir, mp.manifest.Name+"-"+version.Version+ext,
-		)
-
-		if _, err := os.Stat(resource); err == nil {
-			log.G(ctx).
-				WithField("file", resource).
-				Debug("deleting")
-			if err := os.Remove(resource); err != nil {
-				errs = append(errs, err)
-			}
+		if err := removeArchiveCache(ctx, mp.manifest, version.Resource); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
