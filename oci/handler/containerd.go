@@ -491,6 +491,56 @@ func (handle *ContainerdHandler) ListManifests(ctx context.Context) (manifests m
 	return ListContainerdObjectsByType[ocispec.Manifest](ctx, ocispec.MediaTypeImageManifest, handle)
 }
 
+// contentUsedByOthers returns all content which is in use once the manifest is
+// removed from the image with the provided reference.  This also follows the
+// images themselves, since ListManifests only knows manifests which were saved
+// by KraftKit and not the ones which were pulled.
+func (handle *ContainerdHandler) contentUsedByOthers(ctx context.Context, fullref string, dgst digest.Digest) (map[digest.Digest]struct{}, error) {
+	used, err := blobsUsedByOthers(ctx, handle, dgst)
+	if err != nil {
+		return nil, err
+	}
+
+	all, err := handle.client.ImageService().List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("could not get list of images: %w", err)
+	}
+
+	cs := handle.client.ContentStore()
+
+	var visit func(string, ocispec.Descriptor) error
+	visit = func(ref string, desc ocispec.Descriptor) error {
+		if ref == fullref && desc.Digest == dgst {
+			return nil
+		}
+
+		used[desc.Digest] = struct{}{}
+
+		children, err := images.Children(ctx, cs, desc)
+		if errdefs.IsNotFound(err) {
+			return nil // E.g. a platform which was not pulled
+		} else if err != nil {
+			return fmt.Errorf("could not read content of image '%s': %w", ref, err)
+		}
+
+		for _, child := range children {
+			if err := visit(ref, child); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	for _, image := range all {
+		if err := visit(image.Name, image.Target); err != nil {
+			return nil, err
+		}
+	}
+
+	return used, nil
+}
+
 func (handle *ContainerdHandler) DeleteManifest(ctx context.Context, fullref string, dgst digest.Digest) error {
 	manifest, _, err := handle.ResolveManifest(ctx, fullref, dgst)
 	if err != nil {
@@ -506,13 +556,29 @@ func (handle *ContainerdHandler) DeleteManifest(ctx context.Context, fullref str
 		err = errors.Join(err, done(ctx))
 	}()
 
+	used, err := handle.contentUsedByOthers(ctx, fullref, dgst)
+	if err != nil {
+		return fmt.Errorf("could not list content in use: %w", err)
+	}
+
+	// Another image points to the same manifest.
+	if _, ok := used[dgst]; ok {
+		return nil
+	}
+
 	cs := handle.client.ContentStore()
 
-	if err := cs.Delete(ctx, manifest.Config.Digest); err != nil {
-		return fmt.Errorf("could not delete config from manifest '%s': %w", dgst.String(), err)
+	if _, ok := used[manifest.Config.Digest]; !ok {
+		if err := cs.Delete(ctx, manifest.Config.Digest); err != nil {
+			return fmt.Errorf("could not delete config from manifest '%s': %w", dgst.String(), err)
+		}
 	}
 
 	for _, layer := range manifest.Layers {
+		if _, ok := used[layer.Digest]; ok {
+			continue
+		}
+
 		if err := cs.Delete(ctx, layer.Digest); err != nil {
 			return fmt.Errorf("could not delete layer from manifest '%s': %w", dgst.String(), err)
 		}
@@ -644,6 +710,10 @@ func (handle *ContainerdHandler) DeleteIndex(ctx context.Context, fullref string
 	}
 
 	for _, image := range images {
+		if image.Name != fullref {
+			continue
+		}
+
 		index, ok := digestIndexes[image.Target.Digest.String()]
 		if !ok {
 			continue
@@ -654,6 +724,13 @@ func (handle *ContainerdHandler) DeleteIndex(ctx context.Context, fullref string
 				if err := handle.DeleteManifest(ctx, fullref, manifest.Digest); err != nil && !strings.Contains(err.Error(), "not found") {
 					return fmt.Errorf("could not delete manifest from index '%s': %w", fullref, err)
 				}
+			}
+		}
+
+		// Another image points to the same index, so only remove this one.
+		for _, other := range images {
+			if other.Name != fullref && other.Target.Digest == image.Target.Digest {
+				return handle.client.ImageService().Delete(ctx, fullref)
 			}
 		}
 
